@@ -1,0 +1,45 @@
+# Ramp Assembler — PRD
+
+## Problem
+Load a top-view ramp plan (DXF) + a library of 3D STEP files per section. The system reads the
+plan, matches each piece to its 3D file, and assembles an interactive 3D model. Ramps pitch at
+1 inch rise per 1 foot of run; platforms are flat. Height chains piece-to-piece (each piece starts
+at the previous piece's end elevation). Plans can turn multiple times. A mapping sheet (CSV/XLSX)
+maps plan descriptions to 3D files. Output: interactive 3D viewer + downloadable assembled GLB.
+
+## Users
+Accessibility-ramp designers / fabricators.
+
+## Architecture
+- Backend: FastAPI. DXF parsing via `ezdxf`, STEP->GLB via `cascadio` (OpenCASCADE), procedural
+  geometry + assembly math via `trimesh`/`numpy`. MongoDB for plans/library/mappings.
+  Files (STEP source, converted GLB) in Emergent object storage; GLBs served through the backend
+  (`GET /api/files/models/{name}`) with lazy placeholder generation for unmatched pieces.
+- Frontend: React + @react-three/fiber + @react-three/drei. Dark CAD UI (IBM Plex/JetBrains Mono,
+  cyan accent). Left dock = uploads (plan/mapping/STEP library); right dock = assembly report +
+  piece sequence + inspector; full-screen 3D viewport with grid/gizmo/orbit controls.
+- Assembly math: backend computes per-piece transform (entry_x, entry_z, base_elev, heading) plus
+  rise; frontend positions each GLB at [entry_x, base_elev, entry_z], rotationY = -heading, and
+  draws support legs to the ground so height growth is visible.
+
+## Implemented (2026-06)
+- DXF parser: rectangles + text labels -> ordered pieces; headings from each rectangle's own edge
+  orientation (incoming flow) -> clean 0/±90 turns at corner platforms.
+- Height chaining + 1in/ft pitch, cumulative elevation; summary metrics.
+- STEP upload -> cascadio conversion -> object storage; mapping (label -> file) resolution.
+- Procedural placeholder ramp/platform GLBs (always renderable without any STEP upload).
+- Interactive 3D viewer, piece selection + inspector, assembled GLB export.
+- Demo seed (sample DXF with 2 turns + mapping). Tested 100% (backend 8/8, frontend all flows).
+
+## Known limitations / Backlog
+- Uploaded STEP models are normalized only by bounding box (min-corner to origin, centered width);
+  real STEP local frames may need per-model orientation/scale controls (P1).
+- No plan-delete or piece-reorder UI; sequence comes straight from DXF ordering (P2).
+- DXF parser assumes each piece is a closed 4-point rectangle with a size/type text label (P1: support
+  blocks/INSERTs and richer label formats).
+- Reseeding changes the demo plan id (P2: upsert-by-name for stable ids).
+
+## Next tasks
+- STEP orientation/scale overrides in the library.
+- Editable piece sequence (reorder / override type & length) in the UI.
+- Turn-angle override + free-angle turns (non-90).
