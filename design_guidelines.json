@@ -1,0 +1,110 @@
+{
+  "theme": "dark",
+  "app_type": "hybrid_fullstack",
+  "aesthetics": "Precise, technical, confidence-inspiring CAD interface. High density, viewport-dominant workspace with dockable/floating panels.",
+  "typography": {
+    "headings": {
+      "family": "IBM Plex Mono",
+      "weights": ["600", "700"],
+      "usage": "Panel titles, metric highlights, piece types",
+      "classes": "font-mono tracking-tight text-zinc-100"
+    },
+    "body": {
+      "family": "IBM Plex Sans",
+      "weights": ["400", "500"],
+      "usage": "General UI text, instructions",
+      "classes": "font-sans text-sm text-zinc-300"
+    },
+    "data": {
+      "family": "JetBrains Mono",
+      "weights": ["400", "500"],
+      "usage": "Coordinates, elevations, dimensions, lengths",
+      "classes": "font-mono text-xs tracking-wider text-cyan-400"
+    },
+    "hierarchy_rules": "H1 max text-2xl. Use uppercase with tight tracking for overlines. Keep text extremely functional and dense."
+  },
+  "colors": {
+    "background": {
+      "base": "#09090B",
+      "panel": "#18181B",
+      "canvas": "#000000"
+    },
+    "primary": {
+      "DEFAULT": "#00E5FF",
+      "hover": "#33EEFF",
+      "muted": "rgba(0, 229, 255, 0.1)"
+    },
+    "secondary": {
+      "DEFAULT": "#FFD600",
+      "usage": "Warnings on slope pitch, alerts, missing pieces"
+    },
+    "text": {
+      "primary": "#FAFAFA",
+      "secondary": "#A1A1AA",
+      "muted": "#52525B"
+    },
+    "border": {
+      "DEFAULT": "#27272A",
+      "focus": "#00E5FF"
+    },
+    "forbidden_colors": ["#1B93A4", "#7351B7", "pure #000000 without texture (except 3D canvas)"],
+    "contrast_rules": "Minimum 4.5:1 for UI elements. Use tinted grays (Zinc) over pure grays. Ensure hover states always increase contrast explicitly."
+  },
+  "layouts": {
+    "global": "h-screen w-screen overflow-hidden relative bg-zinc-950 text-zinc-100 font-sans",
+    "viewport": "Absolute fill (absolute inset-0, z-0) for the 3D Canvas. The 3D scene acts as the functional background.",
+    "panels": {
+      "left_dock": "absolute top-4 left-4 bottom-4 w-80 bg-zinc-900/95 backdrop-blur-2xl border border-zinc-800 rounded-lg flex flex-col shadow-2xl z-10 overflow-hidden",
+      "right_dock": "absolute top-4 right-4 bottom-4 w-80 bg-zinc-900/95 backdrop-blur-2xl border border-zinc-800 rounded-lg flex flex-col shadow-2xl z-10 overflow-hidden",
+      "top_bar": "absolute top-4 left-1/2 -translate-x-1/2 h-12 bg-zinc-900/95 backdrop-blur-2xl border border-zinc-800 rounded-full px-6 flex items-center gap-4 shadow-xl z-10"
+    },
+    "spacing": "High density. Use p-4 for panel padding, gap-2 for lists, gap-4 for layout sections.",
+    "grid_system": "Bento-style technical grid inside panels for data metrics (e.g., 2-col grids for X/Y/Z dimensions)."
+  },
+  "components": {
+    "upload_zone": "Dashed border (border-zinc-700), bg-zinc-950/50 hover:bg-zinc-800/80 hover:border-cyan-400 transition-all cursor-pointer p-6 rounded-md text-center flex flex-col items-center justify-center gap-3",
+    "piece_list": "Dense table/list format. Hover row: bg-zinc-800/50. Active row: border-l-2 border-cyan-400 bg-cyan-950/20. Use mono text for lengths.",
+    "inspector_card": "Inside right dock. Flat solid surface, 1px border. Technical details presented as key-value pairs using flex-between and dotted border separators.",
+    "buttons": "Sharp corners (rounded-sm), solid cyan for primary actions (bg-cyan-500 text-black hover:bg-cyan-400), outline zinc for secondary.",
+    "inputs": "bg-black/50 border border-zinc-800 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 text-sm font-mono h-8 rounded-sm"
+  },
+  "visual_enhancers": {
+    "surfaces": "Technical Grid Borders on panels. Avoid muddy glassmorphism—use high-opacity (95%) with a distinct 1px inner stroke.",
+    "motion": "Fast, precise, mechanical micro-interactions. Use duration-150 ease-out.",
+    "textures": "Background canvas MUST have a GridHelper and AxesHelper to ground the 3D scene in an authentic CAD context."
+  },
+  "3d_libraries": {
+    "core": "@react-three/fiber",
+    "helpers": "@react-three/drei",
+    "requirements": [
+      "OrbitControls (restrict polar angles slightly if needed, enable smooth panning)",
+      "Grid from drei for an architectural floor plane, parameterized to match feet/inches scaling.",
+      "Lighting: directionalLight + ambientLight + Environment mapping (e.g., 'city' or 'studio') for crisp material visibility on STEP models.",
+      "Logic: Platforms are flat. Ramps must calculate 1inch/1foot slope rotation (approx 4.76 degrees angle). Ensure positions stack sequentially."
+    ]
+  },
+  "accessibility": {
+    "data_testid": "MANDATORY. Add descriptive `data-testid` to all buttons, uploads, list items, and toggles (e.g., `data-testid='upload-cad-plan'`, `data-testid='piece-list-item-0'`).",
+    "focus_states": "Visible focus rings on all interactive elements: `focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-1 focus:ring-offset-zinc-900`.",
+    "contrast": "Text against panels must exceed 4.5:1. Never use transparent headers/overlays that make text unreadable."
+  },
+  "instructions_to_main_agent": [
+    "Install `@react-three/fiber`, `three`, and `@react-three/drei` for the 3D rendering.",
+    "Install `lucide-react` for thin, CAD-like stroke icons.",
+    "Implement the 3D Viewer as the base absolute layer filling the entire screen (`h-screen w-screen absolute inset-0 z-0`).",
+    "Overlay the UI panels (Left Dock for Uploads/List, Right Dock for Inspector) using absolute positioning with high z-index (z-10).",
+    "Ensure the UI panels use a near-solid background (`bg-zinc-900/95` with `backdrop-blur-2xl`) so the 3D scene underneath does not compromise text readability.",
+    "Do NOT use raw HTML inputs for dropdowns or complex interactions; rely on standard Shadcn UI components customized with sharp corners and technical borders.",
+    "Use `.js` extensions for React files.",
+    "Create a 3D scene with `<Grid>` showing an engineering floor plan scale.",
+    "Handle the calculation of pitch (1 inch rise per 12 inch run) within the component logic, ensuring sequential pieces attach to the correct elevated height of the previous piece."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
+    "Do not converge toward generic outputs. Apply the defined technical aesthetic.",
+    "Avoid centering the entire layout; this is a dense data tool, align items to start/left to mimic professional CAD software.",
+    "Ensure high contrast. Do NOT use muddy, low-opacity gradients. Use crisp 1px borders to define regions.",
+    "All interactive and key informational elements MUST include a `data-testid` attribute.",
+    "Use layered shadows (ambient + direct) for floating panels.",
+    "Ramp height math: 1 ft run = 1 inch rise. Cumulative height must carry over strictly from one section to the next."
+  ]
+}

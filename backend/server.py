@@ -1,0 +1,354 @@
+from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException
+from fastapi.responses import Response, StreamingResponse
+from dotenv import load_dotenv
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+import os
+import io
+import logging
+import uuid
+import tempfile
+from pathlib import Path
+from datetime import datetime, timezone
+
+import cascadio
+import trimesh
+
+import geometry
+import dxf_parser
+import mapping_parser
+import seed as seed_mod
+import storage_client as store
+
+ROOT_DIR = Path(__file__).parent
+load_dotenv(ROOT_DIR / ".env")
+
+mongo_url = os.environ["MONGO_URL"]
+client = AsyncIOMotorClient(mongo_url)
+db = client[os.environ["DB_NAME"]]
+
+app = FastAPI(title="Ramp Assembler")
+api_router = APIRouter(prefix="/api")
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
+
+MODELS_PREFIX = f"{store.APP_NAME}/models"
+UPLOADS_PREFIX = f"{store.APP_NAME}/uploads"
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _tmp(suffix: str, data: bytes = None) -> str:
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    os.close(fd)
+    if data is not None:
+        with open(path, "wb") as f:
+            f.write(data)
+    return path
+
+
+# ---------------------------------------------------------------- resolver
+async def _load_mapping_index():
+    doc = await db.mappings.find_one({"active": True}, {"_id": 0})
+    entries = doc["entries"] if doc else []
+    return {e["description"].strip().lower(): e for e in entries}, entries
+
+
+async def _load_library():
+    return await db.library.find({}, {"_id": 0}).to_list(1000)
+
+
+def _make_resolver(mapping_idx, library):
+    lib_by_file = {l["source_filename"].strip().lower(): l for l in library if l.get("source_filename")}
+    lib_by_desc = {l["description"].strip().lower(): l for l in library if l.get("description")}
+
+    def resolve(piece):
+        label = (piece.get("label") or "").strip().lower()
+        m = mapping_idx.get(label)
+        if m:
+            fkey = (m.get("file") or "").strip().lower()
+            if fkey and fkey in lib_by_file:
+                piece["_resolved"] = True
+                return f"/api/files/models/{lib_by_file[fkey]['glb_filename']}"
+            dkey = m["description"].strip().lower()
+            if dkey in lib_by_desc:
+                piece["_resolved"] = True
+                return f"/api/files/models/{lib_by_desc[dkey]['glb_filename']}"
+        if label in lib_by_desc:
+            piece["_resolved"] = True
+            return f"/api/files/models/{lib_by_desc[label]['glb_filename']}"
+        return None
+
+    return resolve
+
+
+def _fetch_glb_bytes(name: str) -> bytes:
+    """Get a model GLB by filename: from storage, or lazily build placeholders."""
+    path = f"{MODELS_PREFIX}/{name}"
+    try:
+        data, _ = store.get_object(path)
+        return data
+    except Exception:
+        pass
+    data = geometry.build_placeholder_glb(name)
+    if data is None:
+        raise HTTPException(404, "Model not found")
+    try:
+        store.put_object(path, data, "model/gltf-binary")
+    except Exception as e:
+        logger.warning(f"placeholder cache upload failed: {e}")
+    return data
+
+
+# ---------------------------------------------------------------- health / files
+@api_router.get("/")
+async def root():
+    return {"message": "Ramp Assembler API", "status": "ok"}
+
+
+@api_router.get("/files/models/{name}")
+async def get_model(name: str):
+    data = _fetch_glb_bytes(name)
+    return Response(content=data, media_type="model/gltf-binary",
+                    headers={"Cache-Control": "public, max-age=3600"})
+
+
+# ---------------------------------------------------------------- plans
+@api_router.post("/plan/upload")
+async def upload_plan(file: UploadFile = File(...)):
+    if not file.filename.lower().endswith(".dxf"):
+        raise HTTPException(400, "Please upload a DXF file for the plan.")
+    data = await file.read()
+    tmp = _tmp(".dxf", data)
+    try:
+        pieces = dxf_parser.parse_dxf(tmp)
+    except Exception as e:
+        raise HTTPException(400, f"Could not parse DXF: {e}")
+    finally:
+        os.unlink(tmp)
+    if not pieces:
+        raise HTTPException(400, "No ramp/platform pieces found (expected rectangles + text labels).")
+
+    storage_path = f"{UPLOADS_PREFIX}/{uuid.uuid4()}.dxf"
+    try:
+        store.put_object(storage_path, data, "application/dxf")
+    except Exception as e:
+        logger.warning(f"plan upload store failed: {e}")
+        storage_path = None
+
+    plan = {"id": str(uuid.uuid4()), "name": file.filename, "source_filename": file.filename,
+            "storage_path": storage_path, "pieces": pieces, "created_at": now_iso()}
+    await db.plans.insert_one({**plan})
+    plan.pop("_id", None)
+    return plan
+
+
+@api_router.get("/plans")
+async def list_plans():
+    return await db.plans.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api_router.get("/plan/{plan_id}")
+async def get_plan(plan_id: str):
+    plan = await db.plans.find_one({"id": plan_id}, {"_id": 0})
+    if not plan:
+        raise HTTPException(404, "Plan not found")
+    return plan
+
+
+@api_router.delete("/plan/{plan_id}")
+async def delete_plan(plan_id: str):
+    await db.plans.delete_one({"id": plan_id})
+    return {"deleted": plan_id}
+
+
+@api_router.put("/plan/{plan_id}/pieces")
+async def update_pieces(plan_id: str, payload: dict):
+    pieces = payload.get("pieces")
+    if pieces is None:
+        raise HTTPException(400, "pieces required")
+    res = await db.plans.update_one({"id": plan_id}, {"$set": {"pieces": pieces}})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Plan not found")
+    return await db.plans.find_one({"id": plan_id}, {"_id": 0})
+
+
+@api_router.get("/plan/{plan_id}/assembly")
+async def get_assembly(plan_id: str):
+    plan = await db.plans.find_one({"id": plan_id}, {"_id": 0})
+    if not plan:
+        raise HTTPException(404, "Plan not found")
+    mapping_idx, _ = await _load_mapping_index()
+    library = await _load_library()
+    resolver = _make_resolver(mapping_idx, library)
+    placed = geometry.compute_assembly(plan["pieces"], resolver)
+    return {"plan_id": plan_id, "name": plan["name"], "pieces": placed,
+            "summary": geometry.assembly_summary(placed)}
+
+
+@api_router.get("/plan/{plan_id}/export")
+async def export_assembly(plan_id: str):
+    plan = await db.plans.find_one({"id": plan_id}, {"_id": 0})
+    if not plan:
+        raise HTTPException(404, "Plan not found")
+    mapping_idx, _ = await _load_mapping_index()
+    library = await _load_library()
+    resolver = _make_resolver(mapping_idx, library)
+    placed = geometry.compute_assembly(plan["pieces"], resolver)
+
+    scene = trimesh.Scene()
+    for p in placed:
+        name = p["model_url"].split("/")[-1]
+        glb_bytes = _fetch_glb_bytes(name)
+        geo = trimesh.load(io.BytesIO(glb_bytes), file_type="glb", force="mesh")
+        T = trimesh.transformations.rotation_matrix(-p["heading_rad"], [0, 1, 0])
+        T[:3, 3] = [p["entry_x"], p["base_elev_ft"], p["entry_z"]]
+        geo.apply_transform(T)
+        scene.add_geometry(geo, node_name=f"piece_{p['index']}")
+
+    buf = io.BytesIO()
+    scene.export(buf, file_type="glb")
+    buf.seek(0)
+    fname = f"{Path(plan['name']).stem}_assembly.glb"
+    return StreamingResponse(buf, media_type="model/gltf-binary",
+                             headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+# ---------------------------------------------------------------- library (STEP)
+@api_router.post("/library/upload")
+async def upload_step(
+    file: UploadFile = File(...),
+    description: str = Form(...),
+    type: str = Form("ramp"),
+    length_ft: float = Form(...),
+    width_ft: float = Form(4.0),
+):
+    if not file.filename.lower().endswith((".step", ".stp")):
+        raise HTTPException(400, "Please upload a STEP (.step/.stp) file.")
+    piece_id = str(uuid.uuid4())
+    data = await file.read()
+    step_tmp = _tmp(".step", data)
+    glb_tmp = _tmp(".glb")
+    try:
+        cascadio.step_to_glb(step_tmp, glb_tmp, tol_linear=0.1)
+        mesh = trimesh.load(glb_tmp, force="mesh")
+        b = mesh.bounds
+        mesh.apply_translation([-b[0][0], -b[1][1], -(b[0][2] + b[1][2]) / 2])
+        out = io.BytesIO()
+        mesh.export(out, file_type="glb")
+        glb_bytes = out.getvalue()
+    except Exception as e:
+        raise HTTPException(400, f"STEP conversion failed: {e}")
+    finally:
+        os.unlink(step_tmp)
+        os.unlink(glb_tmp)
+
+    glb_name = f"lib_{piece_id}.glb"
+    store.put_object(f"{MODELS_PREFIX}/{glb_name}", glb_bytes, "model/gltf-binary")
+
+    doc = {"id": piece_id, "description": description.strip(), "type": type.lower(),
+           "length_ft": float(length_ft), "width_ft": float(width_ft),
+           "source_filename": file.filename, "glb_filename": glb_name, "created_at": now_iso()}
+    await db.library.insert_one({**doc})
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/library")
+async def list_library():
+    return await _load_library()
+
+
+@api_router.delete("/library/{piece_id}")
+async def delete_library(piece_id: str):
+    await db.library.delete_one({"id": piece_id})
+    return {"deleted": piece_id}
+
+
+# ---------------------------------------------------------------- mapping
+@api_router.post("/mapping/upload")
+async def upload_mapping(file: UploadFile = File(...)):
+    content = await file.read()
+    try:
+        entries = mapping_parser.parse_mapping(file.filename, content)
+    except Exception as e:
+        raise HTTPException(400, f"Could not parse mapping sheet: {e}")
+    if not entries:
+        raise HTTPException(400, "No rows found in the mapping sheet.")
+    await db.mappings.update_many({"active": True}, {"$set": {"active": False}})
+    doc = {"id": str(uuid.uuid4()), "name": file.filename, "entries": entries,
+           "active": True, "created_at": now_iso()}
+    await db.mappings.insert_one({**doc})
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/mapping")
+async def get_mapping():
+    _, entries = await _load_mapping_index()
+    return {"entries": entries}
+
+
+# ---------------------------------------------------------------- seed / samples
+@api_router.post("/seed")
+async def seed_demo():
+    await db.plans.delete_many({"name": "Sample Ramp Plan (demo)"})
+    dxf_bytes = seed_mod.sample_dxf_bytes()
+    tmp = _tmp(".dxf", dxf_bytes)
+    try:
+        pieces = dxf_parser.parse_dxf(tmp)
+    finally:
+        os.unlink(tmp)
+
+    plan = {"id": str(uuid.uuid4()), "name": "Sample Ramp Plan (demo)",
+            "source_filename": "sample_plan.dxf", "storage_path": None,
+            "pieces": pieces, "created_at": now_iso()}
+    await db.plans.insert_one({**plan})
+    plan.pop("_id", None)
+
+    csv_bytes = seed_mod.sample_mapping_csv().encode()
+    entries = mapping_parser.parse_mapping("sample_mapping.csv", csv_bytes)
+    await db.mappings.update_many({"active": True}, {"$set": {"active": False}})
+    await db.mappings.insert_one({"id": str(uuid.uuid4()), "name": "sample_mapping.csv",
+                                  "entries": entries, "active": True, "created_at": now_iso()})
+    return {"plan": plan, "mapping_entries": len(entries)}
+
+
+@api_router.get("/samples/dxf")
+async def download_sample_dxf():
+    return Response(content=seed_mod.sample_dxf_bytes(), media_type="application/dxf",
+                    headers={"Content-Disposition": 'attachment; filename="sample_plan.dxf"'})
+
+
+@api_router.get("/samples/mapping")
+async def download_sample_mapping():
+    return Response(content=seed_mod.sample_mapping_csv().encode(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="sample_mapping.csv"'})
+
+
+app.include_router(api_router)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+async def startup():
+    try:
+        store.init_storage()
+        logger.info("Object storage initialized")
+    except Exception as e:
+        logger.error(f"Storage init failed: {e}")
+
+
+@app.on_event("shutdown")
+async def shutdown_db_client():
+    client.close()

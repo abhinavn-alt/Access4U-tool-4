@@ -1,0 +1,194 @@
+"""Parse a top-view ramp plan DXF into an ordered sequence of pieces.
+
+Strategy (robust & geometry-driven):
+  * Each piece footprint is a closed rectangle (LWPOLYLINE / POLYLINE with 4 pts).
+  * TEXT / MTEXT entities carry the human label (size in feet + ramp/platform).
+  * Associate each rectangle with the label whose insertion point lies inside it
+    (fallback: nearest label).
+  * Order rectangles by nearest-neighbour chaining starting from an end piece.
+  * Heading of each piece is derived from the centroid chain; the per-piece
+    `turn_deg` is the heading change into the next piece.
+"""
+from __future__ import annotations
+
+import math
+import re
+import uuid
+
+import ezdxf
+
+
+def _parse_label(text: str):
+    """Extract (type, length_ft, width_ft) from a plan label string."""
+    t = (text or "").lower()
+    ptype = "ramp" if "ramp" in t else ("platform" if ("platform" in t or "plat" in t or "landing" in t) else None)
+    # grab numbers (supports 4', 4 ft, 4x4, 4 x 4, decimals)
+    nums = [float(n) for n in re.findall(r"(\d+(?:\.\d+)?)", t)]
+    length = nums[0] if nums else None
+    width = nums[1] if len(nums) > 1 else None
+    return ptype, length, width
+
+
+def _poly_points(e):
+    try:
+        if e.dxftype() == "LWPOLYLINE":
+            return [(p[0], p[1]) for p in e.get_points()]
+        if e.dxftype() == "POLYLINE":
+            return [(v.dxf.location.x, v.dxf.location.y) for v in e.vertices]
+    except Exception:
+        return []
+    return []
+
+
+def _centroid(pts):
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return (sum(xs) / len(xs), sum(ys) / len(ys))
+
+
+def _bbox(pts):
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _point_in_bbox(pt, bb, pad=0.0):
+    return (bb[0] - pad) <= pt[0] <= (bb[2] + pad) and (bb[1] - pad) <= pt[1] <= (bb[3] + pad)
+
+
+def parse_dxf(path: str) -> list[dict]:
+    doc = ezdxf.readfile(path)
+    msp = doc.modelspace()
+
+    rects = []
+    for e in msp:
+        if e.dxftype() in ("LWPOLYLINE", "POLYLINE"):
+            pts = _poly_points(e)
+            if len(pts) >= 4:
+                # dedupe closing point
+                if len(pts) > 4 and pts[0] == pts[-1]:
+                    pts = pts[:-1]
+                if len(pts) == 4:
+                    rects.append({"pts": pts, "centroid": _centroid(pts), "bbox": _bbox(pts)})
+
+    labels = []
+    for e in msp:
+        if e.dxftype() == "TEXT":
+            labels.append({"text": e.dxf.text, "pos": (e.dxf.insert.x, e.dxf.insert.y)})
+        elif e.dxftype() == "MTEXT":
+            labels.append({"text": e.text, "pos": (e.dxf.insert.x, e.dxf.insert.y)})
+
+    # associate labels to rectangles
+    for r in rects:
+        r["label"] = None
+        # first: label whose point is inside bbox
+        for lb in labels:
+            if _point_in_bbox(lb["pos"], r["bbox"], pad=0.0):
+                r["label"] = lb["text"]
+                break
+        if r["label"] is None and labels:
+            # nearest label
+            cx, cy = r["centroid"]
+            nearest = min(labels, key=lambda lb: (lb["pos"][0] - cx) ** 2 + (lb["pos"][1] - cy) ** 2)
+            r["label"] = nearest["text"]
+
+    if not rects:
+        return []
+
+    # order by nearest-neighbour chaining from an endpoint
+    ordered = _order_by_chain(rects)
+
+    # derive each piece's heading from its OWN rectangle edge orientation,
+    # sign-aligned toward the next piece -> clean axis-aligned turns.
+    centroids = [r["centroid"] for r in ordered]
+    headings = []
+    n = len(ordered)
+    for i in range(n):
+        if n == 1:
+            ref = (1.0, 0.0)
+        elif i > 0:
+            ref = (centroids[i][0] - centroids[i - 1][0], centroids[i][1] - centroids[i - 1][1])
+        else:
+            ref = (centroids[i + 1][0] - centroids[i][0], centroids[i + 1][1] - centroids[i][1])
+        headings.append(_piece_heading(ordered[i]["pts"], ref))
+
+    pieces = []
+    for i, r in enumerate(ordered):
+        ptype, length, width = _parse_label(r["label"] or "")
+        # geometry fallback for size (bbox in drawing units == feet by convention)
+        bx = r["bbox"][2] - r["bbox"][0]
+        by = r["bbox"][3] - r["bbox"][1]
+        geo_len = max(bx, by)
+        geo_wid = min(bx, by)
+        if ptype is None:
+            ptype = "platform" if abs(bx - by) < 0.15 * max(bx, by, 1e-6) else "ramp"
+        if length is None:
+            length = round(geo_len, 2)
+        if width is None:
+            width = round(geo_wid, 2) if geo_wid > 0.1 else 4.0
+        # turn applied after this piece = heading[i+1]-heading[i]
+        if i < len(ordered) - 1:
+            turn = math.degrees(_norm_angle(headings[i + 1] - headings[i]))
+        else:
+            turn = 0.0
+        pieces.append({
+            "id": str(uuid.uuid4()),
+            "label": (r["label"] or f"Piece {i+1}").strip(),
+            "type": ptype,
+            "length_ft": float(length),
+            "width_ft": float(width),
+            "turn_deg": round(turn, 2),
+        })
+    return pieces
+
+
+def _piece_heading(pts, ref):
+    """Heading (rad) of the rectangle edge axis best aligned with `ref`,
+    signed to point in the same direction as `ref`."""
+    import math as _m
+    # two edge directions of the rectangle
+    e0 = (pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
+    e1 = (pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
+    rlen = _m.hypot(ref[0], ref[1]) or 1.0
+    rx, ry = ref[0] / rlen, ref[1] / rlen
+    best_dot, best_ang = -2.0, 0.0
+    for ex, ey in (e0, e1):
+        elen = _m.hypot(ex, ey)
+        if elen < 1e-9:
+            continue
+        ux, uy = ex / elen, ey / elen
+        for sx, sy in ((ux, uy), (-ux, -uy)):
+            dot = sx * rx + sy * ry
+            if dot > best_dot:
+                best_dot, best_ang = dot, _m.atan2(sy, sx)
+    return best_ang
+
+
+def _norm_angle(a):
+    while a > math.pi:
+        a -= 2 * math.pi
+    while a < -math.pi:
+        a += 2 * math.pi
+    return a
+
+
+def _order_by_chain(rects):
+    n = len(rects)
+    if n <= 2:
+        return rects
+    cents = [r["centroid"] for r in rects]
+
+    def d(i, j):
+        return (cents[i][0] - cents[j][0]) ** 2 + (cents[i][1] - cents[j][1]) ** 2
+
+    # start from the rect that is the extreme (min x then min y) -> a natural endpoint
+    start = min(range(n), key=lambda i: (cents[i][0], cents[i][1]))
+    visited = {start}
+    order = [start]
+    cur = start
+    while len(order) < n:
+        nxt = min((i for i in range(n) if i not in visited), key=lambda i: d(cur, i))
+        order.append(nxt)
+        visited.add(nxt)
+        cur = nxt
+    return [rects[i] for i in order]
