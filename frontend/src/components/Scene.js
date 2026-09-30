@@ -1,6 +1,6 @@
-import React, { Suspense, useMemo, useRef } from "react";
+import React, { Suspense, useMemo, useRef, useEffect } from "react";
 import { Canvas } from "@react-three/fiber";
-import { OrbitControls, Grid, Bounds, GizmoHelper, GizmoViewport } from "@react-three/drei";
+import { OrbitControls, Grid, Bounds, useBounds, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import { useGLTF } from "@react-three/drei";
 import { FILE_BASE } from "@/lib/api";
 
@@ -8,35 +8,11 @@ const RAMP_COLOR = "#22d3ee";
 const PLATFORM_COLOR = "#a1a1aa";
 const SELECT_COLOR = "#00e5ff";
 
-function Posts({ length, width, baseElev, rise, type }) {
-  if (baseElev < 0.06) return null;
-  const zs = [-width / 2, width / 2];
-  const cols = [
-    { x: 0, deckY: 0 },
-    { x: length, deckY: type === "ramp" ? rise : 0 },
-  ];
-  const posts = [];
-  cols.forEach((c) =>
-    zs.forEach((z) => {
-      const bottomY = -baseElev; // ground in local frame
-      const topY = c.deckY - 0.5;
-      const h = topY - bottomY;
-      if (h <= 0) return;
-      posts.push(
-        <mesh key={`${c.x}-${z}`} position={[c.x, bottomY + h / 2, z]}>
-          <boxGeometry args={[0.18, h, 0.18]} />
-          <meshStandardMaterial color="#3f3f46" metalness={0.3} roughness={0.7} />
-        </mesh>
-      );
-    })
-  );
-  return <group>{posts}</group>;
-}
-
 function PieceModel({ piece, selected, onSelect }) {
   const url = `${FILE_BASE}${piece.model_url}`;
   const { scene } = useGLTF(url);
   const cloned = useMemo(() => scene.clone(true), [scene]);
+  const runX = piece.run_ft ?? piece.length_ft;
 
   return (
     <group
@@ -50,16 +26,9 @@ function PieceModel({ piece, selected, onSelect }) {
       onPointerOut={(e) => (document.body.style.cursor = "default")}
     >
       <primitive object={cloned} />
-      <Posts
-        length={piece.length_ft}
-        width={piece.width_ft}
-        baseElev={piece.base_elev_ft}
-        rise={piece.rise_ft}
-        type={piece.type}
-      />
       {selected && (
-        <mesh position={[piece.length_ft / 2, (piece.rise_ft || 0) / 2, 0]}>
-          <boxGeometry args={[piece.length_ft + 0.25, (piece.rise_ft || 0) + 1.0, piece.width_ft + 0.25]} />
+        <mesh position={[runX / 2, (piece.rise_ft || 0) / 2, 0]}>
+          <boxGeometry args={[runX + 0.25, (piece.rise_ft || 0) + 1.0, piece.width_ft + 0.25]} />
           <meshBasicMaterial color={SELECT_COLOR} wireframe transparent opacity={0.55} />
         </mesh>
       )}
@@ -68,6 +37,16 @@ function PieceModel({ piece, selected, onSelect }) {
 }
 
 function EmptyState() {
+  return null;
+}
+
+function Refit({ trigger }) {
+  const bounds = useBounds();
+  useEffect(() => {
+    const id = requestAnimationFrame(() => bounds.refresh().fit());
+    const id2 = setTimeout(() => bounds.refresh().fit(), 400);
+    return () => { cancelAnimationFrame(id); clearTimeout(id2); };
+  }, [trigger, bounds]);
   return null;
 }
 
@@ -109,7 +88,8 @@ export default function Scene({ pieces, selectedIndex, onSelect }) {
 
       <Suspense fallback={<EmptyState />}>
         {pieces && pieces.length > 0 ? (
-          <Bounds fit clip margin={1.3} key={key}>
+          <Bounds fit margin={1.5} key={key}>
+            <Refit trigger={key} />
             {pieces.map((p) => (
               <PieceModel
                 key={p.id + p.index}

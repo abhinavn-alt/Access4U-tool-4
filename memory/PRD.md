@@ -77,3 +77,15 @@ Accessibility-ramp designers / fabricators.
 - Right panel is editable in Build mode: per-piece turn controls (left/straight/right = +90/0/-90) and delete.
 - Endpoints added: POST /api/plan/create. Frontend uses planPiecesRef to avoid race on rapid clicks.
 - Verified 100% by testing agent (tab switch, add, turn, delete, palette, import regression). No JS errors.
+
+## Update 2026-06 (e) — spacing/pitch fixes + legs removed
+- Removed support legs from both the 3D viewer (Scene.js) and the STEP export (step_export.build_step).
+- Ramp geometry now uses the 4.76 deg pitch (tan=1/12): horizontal run = length*cos, rise = length*sin.
+  compute_assembly advances the cursor by the run (not full length) so pieces connect exactly; geometry
+  constants COS_A/SIN_A in geometry.py; run_for()/rise_for() shared by placeholders, assembly + STEP.
+- Platforms stay flat: advance by full nominal length (no trig) and their footprint is 3 inches larger
+  in both directions (PLATFORM_OVERSIZE=0.25 ft).
+- Uploaded STEP parts are scaled to the correct horizontal run (run_for) during normalization.
+- Placeholder model filenames versioned (placeholder2_*) to bust the object-storage cache.
+- Viewer: fixed auto-framing (Bounds `fit` without `clip` + a Refit helper that re-fits after the async
+  GLBs load) so the assembly is reliably visible on load. run_ft added to assembly API for the viewer.

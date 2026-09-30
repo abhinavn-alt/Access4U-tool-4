@@ -5,6 +5,11 @@ Models are authored in a GLTF Y-up frame:
   * local +Y -> up (elevation / rise)
   * local +Z -> width
 Piece "entry" sits at local origin; deck top surface at y = 0.
+
+Ramps are pitched 1 inch rise per 1 foot (tan = 1/12 -> 4.76 deg). The ramp's
+nominal length is the sloped panel length, so its horizontal run is
+length*cos(angle) and its rise is length*sin(angle). Platforms are flat; their
+footprint is 3 inches larger in both directions than the nominal size.
 """
 from __future__ import annotations
 
@@ -16,18 +21,26 @@ import numpy as np
 import trimesh
 
 DECK_THICKNESS = 0.5  # feet
-RISE_PER_FOOT = 1.0 / 12.0  # 1 inch per foot
+RAMP_ANGLE = math.atan2(1.0, 12.0)        # 1 in rise per 12 in run -> 4.76 deg
+COS_A = math.cos(RAMP_ANGLE)
+SIN_A = math.sin(RAMP_ANGLE)
+PLATFORM_OVERSIZE = 0.25                   # 3 inches, both directions
+
+
+def run_for(piece_type: str, length_ft: float) -> float:
+    """Horizontal run a piece contributes to the layout."""
+    return float(length_ft) * COS_A if piece_type == "ramp" else float(length_ft)
 
 
 def rise_for(piece_type: str, length_ft: float) -> float:
-    return length_ft * RISE_PER_FOOT if piece_type == "ramp" else 0.0
+    return float(length_ft) * SIN_A if piece_type == "ramp" else 0.0
 
 
 def placeholder_name(piece_type: str, length_ft: float, width_ft: float) -> str:
-    return f"placeholder_{piece_type}_{length_ft:g}x{width_ft:g}.glb"
+    return f"placeholder2_{piece_type}_{length_ft:g}x{width_ft:g}.glb"
 
 
-_PH_RE = re.compile(r"placeholder_(ramp|platform)_([\d.]+)x([\d.]+)\.glb$")
+_PH_RE = re.compile(r"placeholder2_(ramp|platform)_([\d.]+)x([\d.]+)\.glb$")
 
 
 def parse_placeholder_name(name: str):
@@ -43,16 +56,20 @@ def build_piece_glb(piece_type: str, length_ft: float, width_ft: float) -> bytes
     t = DECK_THICKNESS
 
     if piece_type == "ramp":
-        rise = rise_for("ramp", L)
+        run = L * COS_A
+        rise = L * SIN_A
         v = np.array([
-            [0.0, 0.0, -W / 2], [L, rise, -W / 2], [L, rise, W / 2], [0.0, 0.0, W / 2],
-            [0.0, -t, -W / 2], [L, rise - t, -W / 2], [L, rise - t, W / 2], [0.0, -t, W / 2],
+            [0.0, 0.0, -W / 2], [run, rise, -W / 2], [run, rise, W / 2], [0.0, 0.0, W / 2],
+            [0.0, -t, -W / 2], [run, rise - t, -W / 2], [run, rise - t, W / 2], [0.0, -t, W / 2],
         ])
         color = [34, 211, 238, 255]
     else:
+        ox = PLATFORM_OVERSIZE / 2.0
+        x0, x1 = -ox, L + ox
+        hw = (W + PLATFORM_OVERSIZE) / 2.0
         v = np.array([
-            [0.0, 0.0, -W / 2], [L, 0.0, -W / 2], [L, 0.0, W / 2], [0.0, 0.0, W / 2],
-            [0.0, -t, -W / 2], [L, -t, -W / 2], [L, -t, W / 2], [0.0, -t, W / 2],
+            [x0, 0.0, -hw], [x1, 0.0, -hw], [x1, 0.0, hw], [x0, 0.0, hw],
+            [x0, -t, -hw], [x1, -t, -hw], [x1, -t, hw], [x0, -t, hw],
         ])
         color = [161, 161, 170, 255]
 
@@ -86,6 +103,7 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
         L = float(p["length_ft"])
         W = float(p["width_ft"])
         ptype = p["type"]
+        run = run_for(ptype, L)
         rise = rise_for(ptype, L)
 
         p["_resolved"] = False
@@ -94,8 +112,8 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
             model_url = f"/api/files/models/{placeholder_name(ptype, L, W)}"
 
         entry_x, entry_z, base_elev, h = x, z, elev, heading
-        x += L * math.cos(heading)
-        z += L * math.sin(heading)
+        x += run * math.cos(heading)
+        z += run * math.sin(heading)
         elev += rise
         heading += math.radians(float(p.get("turn_deg", 0.0)))
 
@@ -106,6 +124,7 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
             "type": ptype,
             "length_ft": round(L, 3),
             "width_ft": round(W, 3),
+            "run_ft": round(run, 4),
             "heading_rad": round(h, 6),
             "heading_deg": round(math.degrees(h), 2),
             "turn_deg": round(float(p.get("turn_deg", 0.0)), 2),

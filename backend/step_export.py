@@ -30,6 +30,8 @@ from OCP.BRep import BRep_Tool
 from OCP.TopLoc import TopLoc_Location
 from OCP.Interface import Interface_Static
 
+from geometry import COS_A, SIN_A, PLATFORM_OVERSIZE, run_for
+
 DECK_THICKNESS = 0.5
 RAMP_COLOR = [34, 211, 238, 255]
 PLATFORM_COLOR = [161, 161, 170, 255]
@@ -88,8 +90,9 @@ def _translate(shape, dx, dy, dz):
     return _xform(shape, t)
 
 
-def _canonicalize(shape, length_ft: float):
-    """Auto-orient (length->X, up->Y, width->Z), scale to feet, rest at origin."""
+def _canonicalize(shape, target_run: float):
+    """Auto-orient (length->X, up->Y, width->Z), scale so the horizontal extent
+    matches `target_run`, rest at origin."""
     b = _bbox(shape)
     ext = [b[3] - b[0], b[4] - b[1], b[5] - b[2]]
     L = int(np.argmax(ext))
@@ -114,7 +117,7 @@ def _canonicalize(shape, length_ft: float):
 
     b = _bbox(shape)
     span = (b[3] - b[0]) or 1.0
-    sc = float(length_ft) / span
+    sc = float(target_run) / span
     st = gp_Trsf()
     st.SetScale(gp_Pnt(0, 0, 0), sc)
     shape = _xform(shape, st)
@@ -155,7 +158,7 @@ def process_uploaded_step(data: bytes, length_ft: float, piece_type: str):
     same geometry for the live viewer, both in the canonical feet/Y-up frame.
     """
     shape = read_step_from_bytes(data)
-    shape = _canonicalize(shape, length_ft)
+    shape = _canonicalize(shape, run_for(piece_type, float(length_ft)))
 
     verts, faces = tessellate(shape)
     # shift so the entry-end (X~0) deck top sits at y=0 (matches placeholder contract)
@@ -177,24 +180,20 @@ def process_uploaded_step(data: bytes, length_ft: float, piece_type: str):
 
 # --------------------------------------------------------- primitives + assembly
 def _platform(L, W, t=DECK_THICKNESS):
-    return BRepPrimAPI_MakeBox(gp_Pnt(0, -t, -W / 2), gp_Pnt(L, 0, W / 2)).Shape()
+    ox = PLATFORM_OVERSIZE / 2.0
+    hw = (W + PLATFORM_OVERSIZE) / 2.0
+    return BRepPrimAPI_MakeBox(gp_Pnt(-ox, -t, -hw), gp_Pnt(L + ox, 0, hw)).Shape()
 
 
 def _ramp(L, W, t=DECK_THICKNESS):
-    rise = L / 12.0
+    run = L * COS_A
+    rise = L * SIN_A
     poly = BRepBuilderAPI_MakePolygon(
-        gp_Pnt(0, 0, 0), gp_Pnt(L, rise, 0), gp_Pnt(L, rise - t, 0), gp_Pnt(0, -t, 0), True
+        gp_Pnt(0, 0, 0), gp_Pnt(run, rise, 0), gp_Pnt(run, rise - t, 0), gp_Pnt(0, -t, 0), True
     )
     face = BRepBuilderAPI_MakeFace(poly.Wire()).Face()
     prism = BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, W)).Shape()
     return _translate(prism, 0, 0, -W / 2)
-
-
-def _leg(x, height, size=0.18):
-    if height <= 0.05:
-        return None
-    return BRepPrimAPI_MakeBox(gp_Pnt(x - size / 2, -height, -size / 2),
-                               gp_Pnt(x + size / 2, 0.0, size / 2)).Shape()
 
 
 def _place(shape, x, y, z, heading):
@@ -220,7 +219,6 @@ def build_step(placed: list[dict], shape_resolver) -> bytes:
         W = float(p["width_ft"])
         base = float(p["base_elev_ft"])
         heading = float(p["heading_rad"])
-        rise = float(p["rise_ft"])
 
         real = shape_resolver(p)
         if real is not None:
@@ -229,13 +227,5 @@ def build_step(placed: list[dict], shape_resolver) -> bytes:
 
         deck = _ramp(L, W) if p["type"] == "ramp" else _platform(L, W)
         builder.Add(comp, _place(deck, p["entry_x"], base, p["entry_z"], heading))
-        if base > 0.05:
-            for (x, deck_y) in ((0.0, 0.0), (L, rise if p["type"] == "ramp" else 0.0)):
-                leg = _leg(x, base + deck_y)
-                if leg is None:
-                    continue
-                for zc in (-W / 2 + 0.12, W / 2 - 0.12):
-                    shifted = _translate(leg, 0, deck_y, zc)
-                    builder.Add(comp, _place(shifted, p["entry_x"], base, p["entry_z"], heading))
 
     return shape_to_step_bytes(comp)
