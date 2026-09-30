@@ -81,6 +81,61 @@ def parse_dxf(path: str) -> list[dict]:
     return assemble_pieces(rects, labels)
 
 
+def _label_is_piece(lbl):
+    if not lbl:
+        return False
+    t = lbl.lower()
+    if any(k in t for k in ("ramp", "platform", "plat", "landing")):
+        return True
+    return bool(re.search(r"\d", t))
+
+
+def _keeps_piece(r, med):
+    t = (r.get("label") or "").lower()
+    if any(k in t for k in ("ramp", "platform", "plat", "landing")):
+        return True
+    return bool(re.search(r"\d", t)) and r["_area"] >= 0.25 * med
+
+
+def _clean_rects(rects):
+    """Dedupe repeated vector rectangles, drop sheet borders, keep labeled pieces."""
+    for r in rects:
+        bb = r["bbox"]
+        r["_w"] = bb[2] - bb[0]
+        r["_h"] = bb[3] - bb[1]
+        r["_area"] = max(r["_w"] * r["_h"], 1e-9)
+
+    kept = []
+    for r in sorted(rects, key=lambda x: -x["_area"]):
+        cx, cy = r["centroid"]
+        msize = max(min(r["_w"], r["_h"]), 1e-6)
+        dup = False
+        for k in kept:
+            kx, ky = k["centroid"]
+            dist = ((cx - kx) ** 2 + (cy - ky) ** 2) ** 0.5
+            ar = r["_area"] / k["_area"]
+            if dist < 0.35 * msize and 0.5 < ar <= 1.0:
+                dup = True
+                break
+        if not dup:
+            kept.append(r)
+
+    areas = sorted(k["_area"] for k in kept)
+    med = areas[len(areas) // 2] if areas else 0.0
+    filtered = []
+    for r in kept:
+        contained = sum(1 for o in kept if o is not r and _point_in_bbox(o["centroid"], r["bbox"]))
+        if r["_area"] > 2.5 * med and contained >= 3:
+            continue  # enclosing sheet frame / border
+        filtered.append(r)
+    kept = filtered or kept
+
+    piece_like = [r for r in kept if _keeps_piece(r, med)]
+    if len(piece_like) >= max(1, len(kept) // 3):
+        kept = piece_like
+    return kept
+
+
 def assemble_pieces(rects, labels):
     """Shared: associate labels, order pieces, derive headings/turns. Used by DXF + PDF."""
     if not rects:
@@ -95,6 +150,10 @@ def assemble_pieces(rects, labels):
             cx, cy = r["centroid"]
             nearest = min(labels, key=lambda lb: (lb["pos"][0] - cx) ** 2 + (lb["pos"][1] - cy) ** 2)
             r["label"] = nearest["text"]
+
+    rects = _clean_rects(rects)
+    if not rects:
+        return []
 
     ordered = _order_by_chain(rects)
     centroids = [r["centroid"] for r in ordered]

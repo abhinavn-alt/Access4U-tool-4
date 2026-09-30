@@ -11,9 +11,6 @@ import tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 
-import cascadio
-import trimesh
-
 import geometry
 import dxf_parser
 import pdf_parser
@@ -203,8 +200,24 @@ async def export_assembly(plan_id: str):
     resolver = _make_resolver(mapping_idx, library)
     placed = geometry.compute_assembly(plan["pieces"], resolver)
 
+    glb_to_step = {l["glb_filename"]: l.get("step_filename") for l in library if l.get("glb_filename")}
+
+    def shape_resolver(piece):
+        if not piece.get("resolved"):
+            return None
+        name = piece["model_url"].split("/")[-1]
+        step_name = glb_to_step.get(name)
+        if not step_name:
+            return None
+        try:
+            data, _ = store.get_object(f"{MODELS_PREFIX}/{step_name}")
+            return step_export.read_step_from_bytes(data)
+        except Exception as e:
+            logger.warning(f"could not load step for {name}: {e}")
+            return None
+
     try:
-        step_bytes = step_export.build_step(placed)
+        step_bytes = step_export.build_step(placed, shape_resolver)
     except Exception as e:
         raise HTTPException(500, f"STEP assembly failed: {e}")
 
@@ -226,28 +239,20 @@ async def upload_step(
         raise HTTPException(400, "Please upload a STEP (.step/.stp) file.")
     piece_id = str(uuid.uuid4())
     data = await file.read()
-    step_tmp = _tmp(".step", data)
-    glb_tmp = _tmp(".glb")
     try:
-        cascadio.step_to_glb(step_tmp, glb_tmp, tol_linear=0.1)
-        mesh = trimesh.load(glb_tmp, force="mesh")
-        b = mesh.bounds
-        mesh.apply_translation([-b[0][0], -b[1][1], -(b[0][2] + b[1][2]) / 2])
-        out = io.BytesIO()
-        mesh.export(out, file_type="glb")
-        glb_bytes = out.getvalue()
+        glb_bytes, step_bytes = step_export.process_uploaded_step(data, float(length_ft), type.lower())
     except Exception as e:
-        raise HTTPException(400, f"STEP conversion failed: {e}")
-    finally:
-        os.unlink(step_tmp)
-        os.unlink(glb_tmp)
+        raise HTTPException(400, f"STEP processing failed: {e}")
 
     glb_name = f"lib_{piece_id}.glb"
+    step_name = f"lib_{piece_id}.step"
     store.put_object(f"{MODELS_PREFIX}/{glb_name}", glb_bytes, "model/gltf-binary")
+    store.put_object(f"{MODELS_PREFIX}/{step_name}", step_bytes, "application/step")
 
     doc = {"id": piece_id, "description": description.strip(), "type": type.lower(),
            "length_ft": float(length_ft), "width_ft": float(width_ft),
-           "source_filename": file.filename, "glb_filename": glb_name, "created_at": now_iso()}
+           "source_filename": file.filename, "glb_filename": glb_name,
+           "step_filename": step_name, "created_at": now_iso()}
     await db.library.insert_one({**doc})
     doc.pop("_id", None)
     return doc
