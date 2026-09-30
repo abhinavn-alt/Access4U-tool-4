@@ -80,6 +80,7 @@ function App() {
   const ensurePlan = async () => {
     if (currentPlan?.id && currentPlan.source_filename === "builder") return currentPlan;
     const p = await api.createPlan("My Ramp");
+    toast.info("Started a new layout");
     setPlans((prev) => [p, ...prev]);
     setCurrentPlan(p);
     planPiecesRef.current = [];
@@ -132,6 +133,7 @@ function App() {
       setPlans(pls);
       const demo = pls.find((p) => p.name?.includes("demo")) || pls[0];
       await loadAssembly(demo);
+      setTab("import");
       await refreshSide();
     }, "Demo plan loaded");
 

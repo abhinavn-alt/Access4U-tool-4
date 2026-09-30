@@ -67,3 +67,13 @@ Accessibility-ramp designers / fabricators.
 - PDF parser hardened (`dxf_parser._clean_rects` / `_keeps_piece`): dedupe repeated vector
   rectangles, drop enclosing sheet borders, and keep only labeled/reasonably-sized piece rects
   (fixes real PDFs that over-segmented into ~70 duplicate/junk pieces). Sample still parses to 7.
+
+## Update 2026-06 (d) — Build tab (manual layout from library)
+- New left-dock tabs: Import (PDF/mapping/STEP upload) and Build.
+- Build tab: "New Empty Layout" (POST /api/plan/create), Quick Add (generic ramp/platform by length/width),
+  and a clickable Library palette — clicking any item appends it to the current layout (PUT /api/plan/{id}/pieces),
+  updating the 3D viewer + Assembly Report live. Library items append with their description as the label so they
+  render with the real uploaded STEP geometry (resolved=true).
+- Right panel is editable in Build mode: per-piece turn controls (left/straight/right = +90/0/-90) and delete.
+- Endpoints added: POST /api/plan/create. Frontend uses planPiecesRef to avoid race on rapid clicks.
+- Verified 100% by testing agent (tab switch, add, turn, delete, palette, import regression). No JS errors.
