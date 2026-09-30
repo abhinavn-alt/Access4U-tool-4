@@ -43,3 +43,13 @@ Accessibility-ramp designers / fabricators.
 - STEP orientation/scale overrides in the library.
 - Editable piece sequence (reorder / override type & length) in the UI.
 - Turn-angle override + free-angle turns (non-90).
+
+## Update 2026-06 (b)
+- Plan upload switched from DXF to **PDF** (vector): parsed with PyMuPDF (`pdf_parser.py`) —
+  rectangle paths = footprints, words grouped per-rectangle = labels. Shared ordering/heading/turn
+  logic factored into `dxf_parser.assemble_pieces`; drawing-units-per-foot auto-detected from
+  labeled pieces (works for PDF points and DXF units). DXF still accepted as a bonus.
+- Sample plan now generated as a vector PDF (`seed.sample_pdf_bytes`); `GET /api/samples/pdf`.
+- Assembly export is now a **STEP** file (`step_export.py`, OpenCASCADE via cadquery-ocp):
+  dimensionally-accurate B-rep solids (ramp wedges + platform boxes + support legs), placed with
+  the same chaining/pitch math. `GET /api/plan/{id}/export` -> application/step.

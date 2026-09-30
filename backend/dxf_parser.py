@@ -78,28 +78,25 @@ def parse_dxf(path: str) -> list[dict]:
         elif e.dxftype() == "MTEXT":
             labels.append({"text": e.text, "pos": (e.dxf.insert.x, e.dxf.insert.y)})
 
-    # associate labels to rectangles
+    return assemble_pieces(rects, labels)
+
+
+def assemble_pieces(rects, labels):
+    """Shared: associate labels, order pieces, derive headings/turns. Used by DXF + PDF."""
+    if not rects:
+        return []
     for r in rects:
         r["label"] = None
-        # first: label whose point is inside bbox
         for lb in labels:
             if _point_in_bbox(lb["pos"], r["bbox"], pad=0.0):
                 r["label"] = lb["text"]
                 break
         if r["label"] is None and labels:
-            # nearest label
             cx, cy = r["centroid"]
             nearest = min(labels, key=lambda lb: (lb["pos"][0] - cx) ** 2 + (lb["pos"][1] - cy) ** 2)
             r["label"] = nearest["text"]
 
-    if not rects:
-        return []
-
-    # order by nearest-neighbour chaining from an endpoint
     ordered = _order_by_chain(rects)
-
-    # derive each piece's heading from its OWN rectangle edge orientation,
-    # sign-aligned toward the next piece -> clean axis-aligned turns.
     centroids = [r["centroid"] for r in ordered]
     headings = []
     n = len(ordered)
@@ -112,12 +109,25 @@ def parse_dxf(path: str) -> list[dict]:
             ref = (centroids[i + 1][0] - centroids[i][0], centroids[i + 1][1] - centroids[i][1])
         headings.append(_piece_heading(ordered[i]["pts"], ref))
 
+    # auto-detect drawing-units-per-foot from pieces whose label gives a length
+    # (DXF -> ~1, PDF points -> ~scale). Used only for geometry dimension fallback.
+    ratios = []
+    for r in ordered:
+        _, lab_len, _ = _parse_label(r["label"] or "")
+        if lab_len and lab_len > 0:
+            bx = r["bbox"][2] - r["bbox"][0]
+            by = r["bbox"][3] - r["bbox"][1]
+            ratios.append(max(bx, by) / lab_len)
+    ratios.sort()
+    scale = ratios[len(ratios) // 2] if ratios else 1.0
+    if scale <= 0:
+        scale = 1.0
+
     pieces = []
     for i, r in enumerate(ordered):
         ptype, length, width = _parse_label(r["label"] or "")
-        # geometry fallback for size (bbox in drawing units == feet by convention)
-        bx = r["bbox"][2] - r["bbox"][0]
-        by = r["bbox"][3] - r["bbox"][1]
+        bx = (r["bbox"][2] - r["bbox"][0]) / scale
+        by = (r["bbox"][3] - r["bbox"][1]) / scale
         geo_len = max(bx, by)
         geo_wid = min(bx, by)
         if ptype is None:
@@ -126,8 +136,7 @@ def parse_dxf(path: str) -> list[dict]:
             length = round(geo_len, 2)
         if width is None:
             width = round(geo_wid, 2) if geo_wid > 0.1 else 4.0
-        # turn applied after this piece = heading[i+1]-heading[i]
-        if i < len(ordered) - 1:
+        if i < n - 1:
             turn = math.degrees(_norm_angle(headings[i + 1] - headings[i]))
         else:
             turn = 0.0

@@ -84,12 +84,12 @@ export default function LeftPanel({
 
       <div className="flex-1 overflow-y-auto scroll-thin">
         {/* PLAN */}
-        <Section icon={Boxes} title="Top-View Plan (DXF)" testid="section-plan">
+        <Section icon={Boxes} title="Top-View Plan (PDF)" testid="section-plan">
           <Dropzone
             testid="upload-plan-dropzone"
-            label="Drop / choose .dxf plan"
+            label="Drop / choose .pdf plan"
             hint="rectangles + size & type labels"
-            accept=".dxf"
+            accept=".pdf"
             onFile={onUploadPlan}
             busy={busy === "plan"}
           />
@@ -103,11 +103,11 @@ export default function LeftPanel({
               Load Demo
             </button>
             <a
-              data-testid="sample-dxf-link"
-              href={api.sampleDxfUrl}
+              data-testid="sample-pdf-link"
+              href={api.samplePdfUrl}
               className="h-8 px-2.5 flex items-center rounded-sm border border-zinc-700 text-zinc-300 text-[11px] hover:border-cyan-400 hover:text-cyan-400 transition-colors"
             >
-              sample.dxf
+              sample.pdf
             </a>
           </div>
 

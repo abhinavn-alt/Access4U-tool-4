@@ -34,6 +34,6 @@ export const api = {
     return http.post("/mapping/upload", fd).then((r) => r.data);
   },
   exportUrl: (id) => `${API}/plan/${id}/export`,
-  sampleDxfUrl: `${API}/samples/dxf`,
+  samplePdfUrl: `${API}/samples/pdf`,
   sampleMappingUrl: `${API}/samples/mapping`,
 };

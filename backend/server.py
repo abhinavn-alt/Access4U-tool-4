@@ -16,6 +16,7 @@ import trimesh
 
 import geometry
 import dxf_parser
+import pdf_parser
 import mapping_parser
 import seed as seed_mod
 import step_export
@@ -120,22 +121,24 @@ async def get_model(name: str):
 # ---------------------------------------------------------------- plans
 @api_router.post("/plan/upload")
 async def upload_plan(file: UploadFile = File(...)):
-    if not file.filename.lower().endswith(".dxf"):
-        raise HTTPException(400, "Please upload a DXF file for the plan.")
+    fn = file.filename.lower()
+    if not fn.endswith((".pdf", ".dxf")):
+        raise HTTPException(400, "Please upload a PDF plan (vector PDF with rectangles + size/type labels).")
     data = await file.read()
-    tmp = _tmp(".dxf", data)
+    ext = ".pdf" if fn.endswith(".pdf") else ".dxf"
+    tmp = _tmp(ext, data)
     try:
-        pieces = dxf_parser.parse_dxf(tmp)
+        pieces = pdf_parser.parse_pdf(tmp) if ext == ".pdf" else dxf_parser.parse_dxf(tmp)
     except Exception as e:
-        raise HTTPException(400, f"Could not parse DXF: {e}")
+        raise HTTPException(400, f"Could not parse plan: {e}")
     finally:
         os.unlink(tmp)
     if not pieces:
         raise HTTPException(400, "No ramp/platform pieces found (expected rectangles + text labels).")
 
-    storage_path = f"{UPLOADS_PREFIX}/{uuid.uuid4()}.dxf"
+    storage_path = f"{UPLOADS_PREFIX}/{uuid.uuid4()}{ext}"
     try:
-        store.put_object(storage_path, data, "application/dxf")
+        store.put_object(storage_path, data, "application/pdf" if ext == ".pdf" else "application/dxf")
     except Exception as e:
         logger.warning(f"plan upload store failed: {e}")
         storage_path = None
@@ -289,15 +292,15 @@ async def get_mapping():
 @api_router.post("/seed")
 async def seed_demo():
     await db.plans.delete_many({"name": "Sample Ramp Plan (demo)"})
-    dxf_bytes = seed_mod.sample_dxf_bytes()
-    tmp = _tmp(".dxf", dxf_bytes)
+    pdf_bytes = seed_mod.sample_pdf_bytes()
+    tmp = _tmp(".pdf", pdf_bytes)
     try:
-        pieces = dxf_parser.parse_dxf(tmp)
+        pieces = pdf_parser.parse_pdf(tmp)
     finally:
         os.unlink(tmp)
 
     plan = {"id": str(uuid.uuid4()), "name": "Sample Ramp Plan (demo)",
-            "source_filename": "sample_plan.dxf", "storage_path": None,
+            "source_filename": "sample_plan.pdf", "storage_path": None,
             "pieces": pieces, "created_at": now_iso()}
     await db.plans.insert_one({**plan})
     plan.pop("_id", None)
@@ -310,10 +313,10 @@ async def seed_demo():
     return {"plan": plan, "mapping_entries": len(entries)}
 
 
-@api_router.get("/samples/dxf")
-async def download_sample_dxf():
-    return Response(content=seed_mod.sample_dxf_bytes(), media_type="application/dxf",
-                    headers={"Content-Disposition": 'attachment; filename="sample_plan.dxf"'})
+@api_router.get("/samples/pdf")
+async def download_sample_pdf():
+    return Response(content=seed_mod.sample_pdf_bytes(), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="sample_plan.pdf"'})
 
 
 @api_router.get("/samples/mapping")

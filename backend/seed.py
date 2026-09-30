@@ -52,6 +52,46 @@ def sample_dxf_bytes() -> bytes:
         os.unlink(path)
 
 
+def sample_pdf_bytes() -> bytes:
+    """Render the sample plan as a vector PDF (rectangles + labels)."""
+    import pymupdf
+
+    scale = 18.0  # points per foot
+    margin = 40.0
+    # first pass: collect all corners to size the page
+    x, y, heading = 0.0, 0.0, 0.0
+    all_rects = []
+    for ptype, length, width, turn, label in SAMPLE_SEQUENCE:
+        ex = x + length * math.cos(heading)
+        ey = y + length * math.sin(heading)
+        corners = _rect_corners(x, y, ex, ey, width, heading)
+        all_rects.append((corners, label))
+        x, y = ex, ey
+        heading += math.radians(turn)
+
+    xs = [c[0] for cs, _ in all_rects for c in cs]
+    ys = [c[1] for cs, _ in all_rects for c in cs]
+    minx, maxx, miny, maxy = min(xs), max(xs), min(ys), max(ys)
+    W = (maxx - minx) * scale + 2 * margin
+    Hpt = (maxy - miny) * scale + 2 * margin
+
+    def to_pdf(px, py):
+        sx = (px - minx) * scale + margin
+        sy = Hpt - ((py - miny) * scale + margin)  # flip to top-down
+        return sx, sy
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=W, height=Hpt)
+    for corners, label in all_rects:
+        p = [to_pdf(*c) for c in corners]
+        x0 = min(q[0] for q in p); x1 = max(q[0] for q in p)
+        y0 = min(q[1] for q in p); y1 = max(q[1] for q in p)
+        page.draw_rect(pymupdf.Rect(x0, y0, x1, y1), color=(0, 0, 0), width=1.2)
+        cx = (x0 + x1) / 2; cy = (y0 + y1) / 2
+        page.insert_text(pymupdf.Point(cx - len(label) * 2.2, cy + 3), label, fontsize=7)
+    return doc.tobytes()
+
+
 def sample_mapping_csv() -> str:
     return "\n".join([
         "Plan Description,3D File,Type,Length,Width",
