@@ -147,6 +147,17 @@ async def upload_plan(file: UploadFile = File(...)):
     return plan
 
 
+@api_router.post("/plan/create")
+async def create_plan(payload: dict = None):
+    payload = payload or {}
+    plan = {"id": str(uuid.uuid4()), "name": (payload.get("name") or "My Ramp").strip(),
+            "source_filename": "builder", "storage_path": None,
+            "pieces": [], "created_at": now_iso()}
+    await db.plans.insert_one({**plan})
+    plan.pop("_id", None)
+    return plan
+
+
 @api_router.get("/plans")
 async def list_plans():
     return await db.plans.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)

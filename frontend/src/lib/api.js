@@ -16,6 +16,8 @@ export const api = {
     fd.append("file", file);
     return http.post("/plan/upload", fd).then((r) => r.data);
   },
+  createPlan: (name) => http.post("/plan/create", { name }).then((r) => r.data),
+  updatePieces: (id, pieces) => http.put(`/plan/${id}/pieces`, { pieces }).then((r) => r.data),
   getLibrary: () => http.get("/library").then((r) => r.data),
   uploadStep: ({ file, description, type, length_ft, width_ft }) => {
     const fd = new FormData();

@@ -1,5 +1,5 @@
 import React from "react";
-import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed } from "lucide-react";
+import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed, Trash2, ArrowUp } from "lucide-react";
 
 function Metric({ label, value, unit }) {
   return (
@@ -28,8 +28,13 @@ function KV({ k, v, accent }) {
   );
 }
 
-export default function RightPanel({ summary, pieces, selectedIndex, onSelect, planName }) {
+export default function RightPanel({ summary, pieces, selectedIndex, onSelect, planName, editable, onSetTurn, onRemovePiece }) {
   const sel = pieces?.find((p) => p.index === selectedIndex);
+  const turnBtns = [
+    { deg: -90, icon: CornerUpRight, title: "turn right 90°" },
+    { deg: 0, icon: ArrowUp, title: "straight" },
+    { deg: 90, icon: CornerUpLeft, title: "turn left 90°" },
+  ];
   return (
     <div
       data-testid="right-dock"
@@ -37,7 +42,7 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
     >
       <div className="px-4 h-14 flex flex-col justify-center border-b border-zinc-800 shrink-0">
         <div className="font-mono text-[11px] font-semibold tracking-[0.12em] uppercase text-zinc-300">Assembly Report</div>
-        <div className="text-[10px] text-zinc-500 truncate">{planName || "—"}</div>
+        <div className="text-[10px] text-zinc-500 truncate">{planName || "—"}{editable ? " · editable" : ""}</div>
       </div>
 
       {/* summary metrics */}
@@ -55,31 +60,64 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
       </div>
       <div className="flex-1 overflow-y-auto scroll-thin px-2 pb-2" data-testid="piece-sequence">
         {(!pieces || pieces.length === 0) && (
-          <div className="text-center text-zinc-600 text-xs py-8 font-mono">no pieces</div>
+          <div className="text-center text-zinc-600 text-xs py-8 font-mono">
+            {editable ? "click library / quick-add items to build" : "no pieces"}
+          </div>
         )}
-        {pieces?.map((p) => (
-          <button
-            key={p.id + p.index}
-            data-testid={`piece-item-${p.index}`}
-            onClick={() => onSelect(p.index)}
-            className={`w-full text-left px-2.5 py-2 rounded-sm mb-1 flex items-center gap-2.5 transition-colors
-              ${selectedIndex === p.index ? "bg-cyan-950/40 border-l-2 border-cyan-400" : "hover:bg-zinc-800/50 border-l-2 border-transparent"}`}
-          >
-            <span className="font-data text-[10px] text-zinc-600 w-4">{p.index + 1}</span>
-            <span className={`w-2 h-2 rounded-full shrink-0 ${p.type === "ramp" ? "bg-cyan-400" : "bg-zinc-400"}`} />
-            <div className="min-w-0 flex-1">
-              <div className="text-xs text-zinc-200 truncate">{p.label}</div>
-              <div className="font-data text-[10px] text-zinc-500">
-                {p.type} · {p.length_ft}×{p.width_ft}ft
-                {p.rise_in > 0 && <span className="text-cyan-500/80"> · +{p.rise_in}"</span>}
-              </div>
+        {pieces?.map((p) => {
+          const active = selectedIndex === p.index;
+          return (
+            <div
+              key={p.id + p.index}
+              className={`rounded-sm mb-1 transition-colors ${active ? "bg-cyan-950/40 border-l-2 border-cyan-400" : "hover:bg-zinc-800/50 border-l-2 border-transparent"}`}
+            >
+              <button
+                data-testid={`piece-item-${p.index}`}
+                onClick={() => onSelect(p.index)}
+                className="w-full text-left px-2.5 py-2 flex items-center gap-2.5"
+              >
+                <span className="font-data text-[10px] text-zinc-600 w-4">{p.index + 1}</span>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${p.type === "ramp" ? "bg-cyan-400" : "bg-zinc-400"}`} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-zinc-200 truncate">{p.label}</div>
+                  <div className="font-data text-[10px] text-zinc-500">
+                    {p.type} · {p.length_ft}×{p.width_ft}ft
+                    {p.rise_in > 0 && <span className="text-cyan-500/80"> · +{p.rise_in}"</span>}
+                  </div>
+                </div>
+                {p.resolved
+                  ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500/80" title="STEP model matched" />
+                  : <CircleDashed className="w-3.5 h-3.5 text-zinc-600" title="procedural placeholder" />}
+                {!editable && <TurnIcon deg={p.turn_deg} />}
+              </button>
+              {editable && (
+                <div className="flex items-center gap-1 px-2.5 pb-2" data-testid={`piece-controls-${p.index}`}>
+                  <span className="text-[9px] text-zinc-600 mr-1">turn after:</span>
+                  {turnBtns.map((b) => (
+                    <button
+                      key={b.deg}
+                      data-testid={`turn-${b.deg}-${p.index}`}
+                      onClick={() => onSetTurn(p.id, b.deg)}
+                      title={b.title}
+                      className={`w-6 h-6 rounded-sm flex items-center justify-center transition-colors
+                        ${Math.round(p.turn_deg) === b.deg ? "bg-cyan-500 text-black" : "bg-zinc-800 text-zinc-400 hover:text-zinc-100"}`}
+                    >
+                      <b.icon className="w-3.5 h-3.5" />
+                    </button>
+                  ))}
+                  <button
+                    data-testid={`remove-piece-${p.index}`}
+                    onClick={() => onRemovePiece(p.id)}
+                    title="remove piece"
+                    className="ml-auto w-6 h-6 rounded-sm flex items-center justify-center bg-zinc-800 text-zinc-500 hover:text-rose-400 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
-            {p.resolved
-              ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500/80" title="STEP model matched" />
-              : <CircleDashed className="w-3.5 h-3.5 text-zinc-600" title="procedural placeholder" />}
-            <TurnIcon deg={p.turn_deg} />
-          </button>
-        ))}
+          );
+        })}
       </div>
 
       {/* inspector */}
