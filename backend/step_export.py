@@ -35,6 +35,7 @@ from geometry import COS_A, SIN_A, PLATFORM_OVERSIZE, run_for
 DECK_THICKNESS = 0.5
 RAMP_COLOR = [34, 211, 238, 255]
 PLATFORM_COLOR = [161, 161, 170, 255]
+MM_PER_FT = 304.8  # OCP reads every STEP into millimetres regardless of source unit
 
 
 # --------------------------------------------------------------------- io
@@ -44,6 +45,7 @@ def read_step_from_bytes(data: bytes):
     try:
         with open(path, "wb") as f:
             f.write(data)
+        Interface_Static.SetCVal_s("xstep.cascade.unit", "MM")  # normalize any source unit -> mm
         r = STEPControl_Reader()
         if r.ReadFile(path) != IFSelect_RetDone:
             raise RuntimeError("Unreadable STEP file")
@@ -90,9 +92,14 @@ def _translate(shape, dx, dy, dz):
     return _xform(shape, t)
 
 
-def _canonicalize(shape, target_run: float):
-    """Auto-orient (length->X, up->Y, width->Z), scale so the horizontal extent
-    matches `target_run`, rest at origin."""
+def _canonicalize(shape):
+    """Auto-orient (length->X, up->Y, width->Z) and convert to feet, preserving the
+    part's EXACT real dimensions (no fit-to-bbox scaling), then rest at origin.
+
+    Only a pure axis permutation (rotation) + a unit conversion (mm->ft) are applied,
+    so overhanging / intersecting parts never shrink the true deck length. The
+    horizontal spacing in the assembly stays the nominal cos(4.76)*length, which the
+    real part's deck already matches."""
     b = _bbox(shape)
     ext = [b[3] - b[0], b[4] - b[1], b[5] - b[2]]
     L = int(np.argmax(ext))
@@ -115,11 +122,9 @@ def _canonicalize(shape, target_run: float):
                   M[2][0], M[2][1], M[2][2], 0)
     shape = _xform(shape, rot)
 
-    b = _bbox(shape)
-    span = (b[3] - b[0]) or 1.0
-    sc = float(target_run) / span
+    # unit conversion only (mm -> ft): keeps the part's exact real size
     st = gp_Trsf()
-    st.SetScale(gp_Pnt(0, 0, 0), sc)
+    st.SetScale(gp_Pnt(0, 0, 0), 1.0 / MM_PER_FT)
     shape = _xform(shape, st)
 
     b = _bbox(shape)
@@ -158,7 +163,7 @@ def process_uploaded_step(data: bytes, length_ft: float, piece_type: str):
     same geometry for the live viewer, both in the canonical feet/Y-up frame.
     """
     shape = read_step_from_bytes(data)
-    shape = _canonicalize(shape, run_for(piece_type, float(length_ft)))
+    shape = _canonicalize(shape)
 
     verts, faces = tessellate(shape)
     # shift so the entry-end (X~0) deck top sits at y=0 (matches placeholder contract)

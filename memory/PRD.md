@@ -89,3 +89,16 @@ Accessibility-ramp designers / fabricators.
 - Placeholder model filenames versioned (placeholder2_*) to bust the object-storage cache.
 - Viewer: fixed auto-framing (Bounds `fit` without `clip` + a Refit helper that re-fits after the async
   GLBs load) so the assembly is reliably visible on load. run_ft added to assembly API for the viewer.
+
+## Update 2026-06 (f) — exact STEP dimensions (fix horizontal gaps between ramps)
+- Root cause of the horizontal gap between chained real ramps: `_canonicalize` scaled each uploaded
+  STEP so its *bounding box* X-span == nominal run. Real ramps have overhanging/intersecting parts
+  (rails, tabs) that make the bbox longer than the deck, so the fit-scale SHRANK the whole part and the
+  real deck ended up shorter than cos(4.76)*length -> gap.
+- Fix (`step_export._canonicalize`): removed the fit-to-bbox scaling. Now only a pure axis permutation
+  (length->X, up->Y, width->Z) + a unit conversion (mm->ft, MM_PER_FT=304.8) are applied, preserving
+  the part's EXACT real dimensions. Reader unit forced to MM (`xstep.cascade.unit`). Assembly spacing
+  stays the nominal cos(4.76)*length (run_for) which the real deck already matches; overhanging parts
+  are kept exact and overlap naturally as intended.
+- NOTE: normalization happens at UPLOAD time, so STEP parts must be re-uploaded to pick up this fix.
+- Verified with a targeted backend test (part w/ overhang stays true size, not shrunk).
