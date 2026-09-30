@@ -235,7 +235,7 @@ export default function LeftPanel({
             ${currentPlan ? "bg-zinc-100 text-black hover:bg-white" : "bg-zinc-800 text-zinc-600 pointer-events-none"}`}
         >
           <FileDown className="w-4 h-4" />
-          Download Assembled 3D (.glb)
+          Download Assembled 3D (.step)
         </a>
       </div>
     </div>

@@ -18,6 +18,7 @@ import geometry
 import dxf_parser
 import mapping_parser
 import seed as seed_mod
+import step_export
 import storage_client as store
 
 ROOT_DIR = Path(__file__).parent
@@ -199,21 +200,13 @@ async def export_assembly(plan_id: str):
     resolver = _make_resolver(mapping_idx, library)
     placed = geometry.compute_assembly(plan["pieces"], resolver)
 
-    scene = trimesh.Scene()
-    for p in placed:
-        name = p["model_url"].split("/")[-1]
-        glb_bytes = _fetch_glb_bytes(name)
-        geo = trimesh.load(io.BytesIO(glb_bytes), file_type="glb", force="mesh")
-        T = trimesh.transformations.rotation_matrix(-p["heading_rad"], [0, 1, 0])
-        T[:3, 3] = [p["entry_x"], p["base_elev_ft"], p["entry_z"]]
-        geo.apply_transform(T)
-        scene.add_geometry(geo, node_name=f"piece_{p['index']}")
+    try:
+        step_bytes = step_export.build_step(placed)
+    except Exception as e:
+        raise HTTPException(500, f"STEP assembly failed: {e}")
 
-    buf = io.BytesIO()
-    scene.export(buf, file_type="glb")
-    buf.seek(0)
-    fname = f"{Path(plan['name']).stem}_assembly.glb"
-    return StreamingResponse(buf, media_type="model/gltf-binary",
+    fname = f"{Path(plan['name']).stem}_assembly.step"
+    return StreamingResponse(io.BytesIO(step_bytes), media_type="application/step",
                              headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
