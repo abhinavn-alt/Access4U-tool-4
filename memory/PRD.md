@@ -53,3 +53,17 @@ Accessibility-ramp designers / fabricators.
 - Assembly export is now a **STEP** file (`step_export.py`, OpenCASCADE via cadquery-ocp):
   dimensionally-accurate B-rep solids (ramp wedges + platform boxes + support legs), placed with
   the same chaining/pitch math. `GET /api/plan/{id}/export` -> application/step.
+
+## Update 2026-06 (c) — Use REAL uploaded STEP geometry
+- Uploaded STEP files are now parsed with OpenCASCADE (cadquery-ocp) and normalized into the
+  canonical frame: auto-detect length->X / up->Y / width->Z, uniform-scale so length matches the
+  piece's length_ft, rest at origin with the entry-end deck top at y=0 (`step_export.process_uploaded_step`).
+- The normalized solid is stored as BOTH a GLB (live viewer) and a STEP (assembly), so the viewer
+  and the exported STEP show the SAME real geometry. Library docs gain `step_filename`.
+- `/api/plan/{id}/export` stitches the actual uploaded STEP solids (via `build_step` + shape_resolver)
+  into one combined STEP compound, positioned with the chaining/pitch/turn transforms; unmatched
+  pieces fall back to procedural primitives (with support legs). Verified: export grows ~454KB -> >1MB
+  when a real part is matched. STEP written with FT units.
+- PDF parser hardened (`dxf_parser._clean_rects` / `_keeps_piece`): dedupe repeated vector
+  rectangles, drop enclosing sheet borders, and keep only labeled/reasonably-sized piece rects
+  (fixes real PDFs that over-segmented into ~70 duplicate/junk pieces). Sample still parses to 7.
