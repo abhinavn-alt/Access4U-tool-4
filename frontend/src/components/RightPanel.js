@@ -180,7 +180,6 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
           <KV k="Start elevation" v={`${sel.base_elev_ft} ft`} />
           <KV k="Lateral offset" v={sel.lateral_in === 0 ? "center" : `${sel.lateral_in > 0 ? "+" : ""}${sel.lateral_in} in`} accent={sel.lateral_in !== 0} />
           <KV k="Fwd / back offset" v={sel.forward_in === 0 ? "0 in" : `${sel.forward_in > 0 ? "+" : ""}${sel.forward_in} in`} accent={sel.forward_in !== 0} />
-          {sel.auto_clear_in > 0 && <KV k="Auto clearance" v={`${sel.auto_clear_in} in`} accent />}
           <KV k="Rise" v={`${sel.rise_in} in`} accent={sel.rise_in > 0} />
           <KV k="End elevation" v={`${sel.exit_elev_ft} ft`} accent />
           <KV k="3D model" v={sel.resolved ? "STEP matched" : "placeholder"} />

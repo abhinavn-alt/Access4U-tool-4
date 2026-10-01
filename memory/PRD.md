@@ -166,3 +166,18 @@ Accessibility-ramp designers / fabricators.
   non-propagating fine-tuning on top. `auto_clear_in` returned per piece + shown in the inspector.
 - Verified numerically (90deg -> push = W/2 = 24in; straight -> 0) and visually (turned ramp clears the
   platform in a near top-down view). Forward/backward nudge buttons retained for manual fine-tuning.
+
+## Update 2026-06 (l) — CORRECTED turn-off-platform geometry + offset propagation
+- Replaced update (k)'s "push along forward" model (it mis-placed the ramp). New model in
+  compute_assembly: a platform now routes its OUTGOING ramp based on its turn:
+  * turn = 0 (straight): leaves at the far edge, centered, same direction (unchanged).
+  * turn = +/-90 (left/right): leaves from the platform's SIDE edge, CENTERED along the platform length
+    (L/2), flush + 0.5" gap, perpendicular. Side = sign(turn) * (W/2 + ox + gap) along platform lateral;
+    right(-90) -> -localZ, left(+90) -> +localZ (matches the side the ramp heads toward, = sin(turn)).
+  So the default (lateral center, fwd 0) now looks correct right out of the rotate button on either side
+  (matches user's "what it needs to be" screenshot). auto_clear_in field removed.
+- **Offset propagation**: lateral/forward nudges now PROPAGATE — the next piece starts at the ACTUAL
+  moved end of the previous ramp (new_cx/cz computed from entry incl. offsets). Platform offsets propagate
+  through its outgoing connection too.
+- Verified numerically (straight far-edge center; right/left side-edge at +/-2.667' for a 5' platform;
+  r3 begins exactly at r2's moved end) and visually top-down on a clean Ramp->Plat(turn)->Ramp plan.

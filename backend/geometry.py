@@ -112,8 +112,7 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
     """
     cx = cz = c_elev = heading = 0.0  # connection point (world) + continuous deck elevation
     ox = PLATFORM_OVERSIZE / 2.0
-    prev_type = None
-    prev_heading = 0.0
+    gap = RAMP_PLAT_GAP_FT
     placed = []
     for idx, p in enumerate(pieces):
         L = float(p["length_ft"])
@@ -121,6 +120,7 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
         ptype = p["type"]
         lateral_ft = float(p.get("lateral_in", 0.0)) / 12.0
         forward_ft = float(p.get("forward_in", 0.0)) / 12.0
+        turn = math.radians(float(p.get("turn_deg", 0.0)))
 
         p["_resolved"] = False
         model_url = model_resolver(p)
@@ -128,48 +128,46 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
             model_url = f"/api/files/models/{placeholder_name(ptype, L, W)}"
 
         ch, sh = math.cos(heading), math.sin(heading)
-        # lateral = piece local +Z (perpendicular); forward = piece local +X (flow) after -heading rot
-        lat_dx = -sh * lateral_ft
-        lat_dz = ch * lateral_ft
-        fwd_dx = ch * forward_ft
-        fwd_dz = sh * forward_ft
-        off_dx = lat_dx + fwd_dx
-        off_dz = lat_dz + fwd_dz
-        clear = 0.0
+        latx, latz = -sh, ch  # piece local +Z (lateral) in world
+        # manual nudges: forward along local +X, lateral along local +Z; these PROPAGATE
+        off_dx = ch * forward_ft + latx * lateral_ft
+        off_dz = sh * forward_ft + latz * lateral_ft
 
         if ptype == "platform":
             run = 0.0
             rise = 0.0
-            off = RAMP_PLAT_GAP_FT + ox           # entry origin past the ramp end
-            entry_x = cx + off * ch + off_dx
-            entry_z = cz + off * sh + off_dz
+            vis_len = L
+            # platform origin: near edge sits `gap` from the incoming ramp end
+            origin_x = cx + (gap + ox) * ch + off_dx
+            origin_z = cz + (gap + ox) * sh + off_dz
+            entry_x, entry_z = origin_x, origin_z
             base_elev = c_elev - PLATFORM_DROP_FT
             exit_elev = base_elev
-            vis_len = L
-            adv = L + 2.0 * ox + 2.0 * RAMP_PLAT_GAP_FT  # past far edge + one more gap
-            new_cx = cx + adv * ch
-            new_cz = cz + adv * sh
-            new_elev = c_elev                      # continuous ramp line unchanged
+            if abs(turn) < 1e-6:
+                # straight-through: leave at the far edge, centered, same direction
+                new_cx = origin_x + (L + ox + gap) * ch
+                new_cz = origin_z + (L + ox + gap) * sh
+            else:
+                # turn: leave from the centered side edge (flush + gap), perpendicular
+                s = 1.0 if turn > 0 else -1.0
+                side = W / 2.0 + ox + gap
+                new_cx = origin_x + (L / 2.0) * ch + s * side * latx
+                new_cz = origin_z + (L / 2.0) * sh + s * side * latz
+            new_elev = c_elev  # continuous ramp line unchanged across the platform
         else:  # ramp or starter (sloped)
             run = run_for(ptype, L)
             rise = rise_for(ptype, L)
-            # auto-clearance: a ramp coming off a platform is pushed along the platform's
-            # forward direction so its rotated footprint never intersects the platform and
-            # the nearest corner keeps the 0.5" gap from the platform edge (pivot = centerline entry).
-            base_ex, base_ez = cx, cz
-            if prev_type == "platform":
-                phi = heading - prev_heading
-                clear = (W / 2.0) * abs(math.sin(phi))
-                base_ex += clear * math.cos(prev_heading)
-                base_ez += clear * math.sin(prev_heading)
-            entry_x = base_ex + off_dx
-            entry_z = base_ez + off_dz
+            vis_len = run
+            entry_x = cx + off_dx
+            entry_z = cz + off_dz
             base_elev = c_elev
             exit_elev = base_elev + rise
-            vis_len = run
-            new_cx = base_ex + run * ch
-            new_cz = base_ez + run * sh
+            # next piece starts at the ACTUAL moved end of this ramp (offsets propagate)
+            new_cx = entry_x + run * ch
+            new_cz = entry_z + run * sh
             new_elev = c_elev + rise
+
+        new_heading = heading + turn
 
         h = heading
         placed.append({
@@ -183,7 +181,6 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
             "vis_len_ft": round(vis_len, 4),
             "lateral_in": round(float(p.get("lateral_in", 0.0)), 2),
             "forward_in": round(float(p.get("forward_in", 0.0)), 2),
-            "auto_clear_in": round(clear * 12.0, 2),
             "heading_rad": round(h, 6),
             "heading_deg": round(math.degrees(h), 2),
             "turn_deg": round(float(p.get("turn_deg", 0.0)), 2),
@@ -197,10 +194,7 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
             "resolved": bool(p.get("_resolved", False)),
         })
 
-        cx, cz, c_elev = new_cx, new_cz, new_elev
-        prev_type = ptype
-        prev_heading = h
-        heading += math.radians(float(p.get("turn_deg", 0.0)))
+        cx, cz, c_elev, heading = new_cx, new_cz, new_elev, new_heading
     return placed
 
 
