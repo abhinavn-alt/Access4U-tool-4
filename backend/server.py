@@ -1,10 +1,11 @@
 from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse, FileResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import io
+import asyncio
 import logging
 import uuid
 import tempfile
@@ -201,17 +202,33 @@ async def get_assembly(plan_id: str):
             "summary": geometry.assembly_summary(placed)}
 
 
-@api_router.get("/plan/{plan_id}/export")
-async def export_assembly(plan_id: str):
-    plan = await db.plans.find_one({"id": plan_id}, {"_id": 0})
-    if not plan:
-        raise HTTPException(404, "Plan not found")
-    mapping_idx, _ = await _load_mapping_index()
-    library = await _load_library()
-    resolver = _make_resolver(mapping_idx, library)
-    placed = geometry.compute_assembly(plan["pieces"], resolver)
+EXPORT_DIR = os.path.join(tempfile.gettempdir(), "ramp_exports")
+os.makedirs(EXPORT_DIR, exist_ok=True)
+export_jobs = {}  # job_id -> {status, filename, size, error, path}
 
+
+def _sanitize_fname(name: str, fallback: str) -> str:
+    name = (name or "").strip() or fallback
+    name = "".join(c for c in name if c.isalnum() or c in " ._-").strip() or fallback
+    if not name.lower().endswith(".step"):
+        name += ".step"
+    return name
+
+
+def _prune_exports(max_age_s: int = 1800):
+    try:
+        now = datetime.now(timezone.utc).timestamp()
+        for fn in os.listdir(EXPORT_DIR):
+            fp = os.path.join(EXPORT_DIR, fn)
+            if os.path.isfile(fp) and now - os.path.getmtime(fp) > max_age_s:
+                os.unlink(fp)
+    except Exception as e:
+        logger.warning(f"export prune failed: {e}")
+
+
+def _build_export_to_disk(placed, library, path):
     glb_to_step = {l["glb_filename"]: l.get("step_filename") for l in library if l.get("glb_filename")}
+    cache = {}
 
     def shape_resolver(piece):
         if not piece.get("resolved"):
@@ -220,21 +237,59 @@ async def export_assembly(plan_id: str):
         step_name = glb_to_step.get(name)
         if not step_name:
             return None
-        try:
+        if step_name not in cache:
             data, _ = store.get_object(f"{MODELS_PREFIX}/{step_name}")
-            return step_export.read_step_from_bytes(data)
+            cache[step_name] = step_export.read_step_from_bytes(data)
+        return cache[step_name]
+
+    step_export.build_step_to_file(placed, shape_resolver, path)
+    return os.path.getsize(path)
+
+
+@api_router.post("/plan/{plan_id}/export")
+async def start_export(plan_id: str, payload: dict = None):
+    plan = await db.plans.find_one({"id": plan_id}, {"_id": 0})
+    if not plan:
+        raise HTTPException(404, "Plan not found")
+    mapping_idx, _ = await _load_mapping_index()
+    library = await _load_library()
+    resolver = _make_resolver(mapping_idx, library)
+    placed = geometry.compute_assembly(plan["pieces"], resolver)
+
+    fname = _sanitize_fname((payload or {}).get("filename"), f"{Path(plan['name']).stem}_assembly")
+    job_id = str(uuid.uuid4())
+    path = os.path.join(EXPORT_DIR, f"{job_id}.step")
+    export_jobs[job_id] = {"status": "running", "filename": fname, "size": 0, "error": None, "path": path}
+    _prune_exports()
+
+    async def run():
+        try:
+            loop = asyncio.get_event_loop()
+            size = await loop.run_in_executor(None, _build_export_to_disk, placed, library, path)
+            export_jobs[job_id].update(status="done", size=size)
         except Exception as e:
-            logger.warning(f"could not load step for {name}: {e}")
-            return None
+            logger.exception("export build failed")
+            export_jobs[job_id].update(status="error", error=str(e))
 
-    try:
-        step_bytes = step_export.build_step(placed, shape_resolver)
-    except Exception as e:
-        raise HTTPException(500, f"STEP assembly failed: {e}")
+    asyncio.create_task(run())
+    return {"job_id": job_id, "filename": fname}
 
-    fname = f"{Path(plan['name']).stem}_assembly.step"
-    return StreamingResponse(io.BytesIO(step_bytes), media_type="application/step",
-                             headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+@api_router.get("/export/{job_id}/status")
+async def export_status(job_id: str):
+    j = export_jobs.get(job_id)
+    if not j:
+        raise HTTPException(404, "Export job not found")
+    return {"status": j["status"], "size": j["size"], "filename": j["filename"], "error": j["error"]}
+
+
+@api_router.get("/export/{job_id}/download")
+async def export_download(job_id: str, filename: str = None):
+    j = export_jobs.get(job_id)
+    if not j or j["status"] != "done" or not os.path.exists(j["path"]):
+        raise HTTPException(404, "Export not ready")
+    fname = _sanitize_fname(filename or j["filename"], "assembly")
+    return FileResponse(j["path"], media_type="application/step", filename=fname)
 
 
 # ---------------------------------------------------------------- library (STEP)

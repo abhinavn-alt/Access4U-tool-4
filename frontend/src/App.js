@@ -116,6 +116,7 @@ function App() {
         length_ft: Number(item.length_ft),
         width_ft: Number(item.width_ft),
         turn_deg: 0,
+        lateral_in: 0,
       };
       const asm = await persistPieces(p.id, [...planPiecesRef.current, piece]);
       setSelectedIndex((asm?.pieces?.length || 1) - 1);
@@ -125,6 +126,15 @@ function App() {
     withBusy("turn", async () => {
       if (!currentPlan?.id) return;
       const np = planPiecesRef.current.map((x) => (x.id === pieceId ? { ...x, turn_deg: turn } : x));
+      await persistPieces(currentPlan.id, np);
+    });
+
+  const handleSetLateral = (pieceId, delta) =>
+    withBusy("lateral", async () => {
+      if (!currentPlan?.id) return;
+      const np = planPiecesRef.current.map((x) =>
+        x.id === pieceId ? { ...x, lateral_in: (Number(x.lateral_in) || 0) + delta } : x
+      );
       await persistPieces(currentPlan.id, np);
     });
 
@@ -176,7 +186,10 @@ function App() {
       let ok = 0;
       const failed = [];
       for (const file of files) {
-        const { description, length_ft, width_ft } = parseStepName(file.name);
+        const parsed = parseStepName(file.name);
+        let length_ft = parsed.length_ft;
+        if (type === "starter") length_ft = Math.max(0, length_ft - 0.25);
+        const { description, width_ft } = parsed;
         if (!(length_ft > 0)) { failed.push(`${file.name} (no length number)`); continue; }
         try {
           await api.uploadStep({ file, description, type, length_ft, width_ft });
@@ -245,6 +258,7 @@ function App() {
         planName={assembly?.name}
         editable={currentPlan?.source_filename === "builder"}
         onSetTurn={handleSetTurn}
+        onSetLateral={handleSetLateral}
         onRemovePiece={handleRemovePiece}
       />
 

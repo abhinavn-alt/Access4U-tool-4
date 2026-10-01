@@ -59,18 +59,22 @@ def read_step_from_bytes(data: bytes):
 
 
 def shape_to_step_bytes(shape, unit: str = "FT") -> bytes:
-    Interface_Static.SetCVal_s("write.step.unit", unit)
     fd, path = tempfile.mkstemp(suffix=".step")
     os.close(fd)
     try:
-        w = STEPControl_Writer()
-        w.Transfer(shape, STEPControl_AsIs)
-        if w.Write(path) != IFSelect_RetDone:
-            raise RuntimeError("STEP write failed")
+        shape_to_step_file(shape, path, unit)
         with open(path, "rb") as f:
             return f.read()
     finally:
         os.unlink(path)
+
+
+def shape_to_step_file(shape, path: str, unit: str = "FT") -> None:
+    Interface_Static.SetCVal_s("write.step.unit", unit)
+    w = STEPControl_Writer()
+    w.Transfer(shape, STEPControl_AsIs)
+    if w.Write(path) != IFSelect_RetDone:
+        raise RuntimeError("STEP write failed")
 
 
 # --------------------------------------------------------------- geometry
@@ -202,6 +206,15 @@ def build_step(placed: list[dict], shape_resolver) -> bytes:
     `shape_resolver(piece)` returns a normalized TopoDS_Shape (canonical frame) for
     pieces backed by an uploaded STEP, or None to fall back to a procedural solid.
     """
+    return shape_to_step_bytes(_build_compound(placed, shape_resolver))
+
+
+def build_step_to_file(placed: list[dict], shape_resolver, out_path: str) -> None:
+    """Same as build_step but writes the STEP directly to out_path (no bytes held in memory)."""
+    shape_to_step_file(_build_compound(placed, shape_resolver), out_path)
+
+
+def _build_compound(placed: list[dict], shape_resolver):
     comp = TopoDS_Compound()
     builder = TopoDS_Builder()
     builder.MakeCompound(comp)
@@ -217,7 +230,7 @@ def build_step(placed: list[dict], shape_resolver) -> bytes:
             builder.Add(comp, _place(real, p["entry_x"], base, p["entry_z"], heading))
             continue
 
-        deck = _ramp(L, W) if p["type"] == "ramp" else _platform(L, W)
+        deck = _ramp(L, W) if p["type"] in ("ramp", "starter") else _platform(L, W)
         builder.Add(comp, _place(deck, p["entry_x"], base, p["entry_z"], heading))
 
-    return shape_to_step_bytes(comp)
+    return comp

@@ -1,7 +1,8 @@
 import React, { useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   Upload, Boxes, Table2, FileDown, Layers, Trash2, Sparkles, Loader2, FileBox,
-  Plus, Hammer, FilePlus2, MousePointerClick, TrendingUp, Square,
+  Plus, Hammer, FilePlus2, MousePointerClick, TrendingUp, Square, Flag, X,
 } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -177,7 +178,47 @@ export default function LeftPanel({
   mapping, onUploadMapping, currentPlan, busy,
   onNewLayout, onAddPiece,
 }) {
+  const [showDownload, setShowDownload] = useState(false);
+  const [dlName, setDlName] = useState("");
+  const [dlBuilding, setDlBuilding] = useState(false);
+
+  const openDownload = () => {
+    if (!currentPlan) return;
+    setDlName(`${(currentPlan.name || "assembly").replace(/\.[^.]+$/, "")}_assembly`);
+    setShowDownload(true);
+  };
+
+  const doDownload = async () => {
+    const name = (dlName || "assembly").trim();
+    setDlBuilding(true);
+    try {
+      const { job_id } = await api.startExport(currentPlan.id, name);
+      // poll until the background STEP build finishes (large real assemblies take a while)
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const s = await api.exportStatus(job_id);
+        if (s.status === "done") {
+          const a = document.createElement("a");
+          a.href = api.exportDownloadUrl(job_id, name);
+          a.download = name.endsWith(".step") ? name : `${name}.step`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          toast.success("STEP ready — downloading");
+          break;
+        }
+        if (s.status === "error") throw new Error(s.error || "build failed");
+      }
+      setShowDownload(false);
+    } catch (e) {
+      toast.error("Export failed: " + (e?.response?.data?.detail || e?.message || e));
+    } finally {
+      setDlBuilding(false);
+    }
+  };
+
   return (
+    <>
     <div
       data-testid="left-dock"
       className="absolute top-4 left-4 bottom-4 w-[340px] bg-zinc-900/95 backdrop-blur-2xl border border-zinc-800 rounded-lg flex flex-col shadow-2xl z-10 overflow-hidden"
@@ -257,6 +298,12 @@ export default function LeftPanel({
                 accept=".step,.stp" onFiles={(files) => onUploadSteps("platform", files)} busy={busy === "step"} />
             </Section>
 
+            <Section icon={Flag} title="Starter Import (STEP)" testid="section-starter-import">
+              <MultiDropzone testid="starter-import-dropzone" label="Drop / choose starter .step files"
+                hint="like ramps · length used = name − 0.25 ft · 2nd number = width ft"
+                accept=".step,.stp" onFiles={(files) => onUploadSteps("starter", files)} busy={busy === "step"} />
+            </Section>
+
             <Section icon={FileBox} title={`3D Library (${library?.length || 0})`} testid="section-library">
               {(!library || library.length === 0) ? (
                 <div className="text-[11px] text-zinc-500 leading-relaxed">
@@ -266,7 +313,7 @@ export default function LeftPanel({
                 <div className="max-h-48 overflow-y-auto scroll-thin space-y-1">
                   {library.map((l) => (
                     <div key={l.id} data-testid={`lib-item-${l.id}`} className="flex items-center gap-2 px-2 py-1.5 rounded-sm bg-zinc-800/40 text-[11px]">
-                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${l.type === "ramp" ? "bg-cyan-400" : "bg-zinc-400"}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${l.type === "platform" ? "bg-zinc-400" : "bg-cyan-400"}`} />
                       <span className="truncate flex-1 text-zinc-200">{l.description}</span>
                       <span className="font-data text-[10px] text-zinc-500 shrink-0">{l.length_ft}×{l.width_ft}'</span>
                       <button onClick={() => onDeleteLib(l.id)} data-testid={`lib-delete-${l.id}`} className="text-zinc-600 hover:text-rose-400 shrink-0">
@@ -282,13 +329,53 @@ export default function LeftPanel({
       </div>
 
       <div className="p-3 border-t border-zinc-800 shrink-0">
-        <a data-testid="export-glb-link" href={currentPlan ? api.exportUrl(currentPlan.id) : undefined}
+        <button data-testid="export-step-btn" onClick={openDownload} disabled={!currentPlan}
           className={`w-full h-9 rounded-sm flex items-center justify-center gap-2 text-xs font-semibold transition-colors
             ${currentPlan ? "bg-zinc-100 text-black hover:bg-white" : "bg-zinc-800 text-zinc-600 pointer-events-none"}`}>
           <FileDown className="w-4 h-4" />
           Download Assembled 3D (.step)
-        </a>
+        </button>
       </div>
     </div>
+
+    {showDownload && (
+      <div data-testid="download-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
+        onClick={() => !dlBuilding && setShowDownload(false)}>
+        <div className="w-[360px] bg-zinc-900 border border-zinc-700 rounded-lg shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center justify-between mb-3">
+            <div className="font-mono text-sm font-semibold text-zinc-100">Name your STEP file</div>
+            <button data-testid="download-modal-close" onClick={() => !dlBuilding && setShowDownload(false)} className="text-zinc-500 hover:text-zinc-200 disabled:opacity-40" disabled={dlBuilding}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <input data-testid="download-filename-input" value={dlName} autoFocus disabled={dlBuilding}
+              onChange={(e) => setDlName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !dlBuilding && doDownload()}
+              placeholder="assembly"
+              className="flex-1 bg-black/50 border border-zinc-700 focus:border-cyan-400 focus:outline-none text-sm font-data h-9 rounded-sm px-3 text-zinc-100 disabled:opacity-50" />
+            <span className="font-data text-xs text-zinc-500">.step</span>
+          </div>
+          {dlBuilding && (
+            <div className="flex items-center gap-2 mt-3 text-[11px] text-cyan-300/90" data-testid="download-building">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Building STEP… large assemblies with real parts can take up to a minute.
+            </div>
+          )}
+          <div className="flex gap-2 mt-4">
+            <button data-testid="download-cancel-btn" onClick={() => setShowDownload(false)} disabled={dlBuilding}
+              className="flex-1 h-9 rounded-sm border border-zinc-700 text-zinc-300 text-xs font-semibold hover:bg-zinc-800 transition-colors disabled:opacity-40">
+              Cancel
+            </button>
+            <button data-testid="download-confirm-btn" onClick={doDownload} disabled={dlBuilding}
+              className="flex-1 h-9 rounded-sm bg-cyan-500 text-black text-xs font-semibold hover:bg-cyan-400 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60">
+              {dlBuilding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5" />}
+              {dlBuilding ? "Building…" : "Download"}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }

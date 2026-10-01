@@ -1,5 +1,5 @@
 import React from "react";
-import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed, Trash2, ArrowUp } from "lucide-react";
+import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed, Trash2, ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
 
 function Metric({ label, value, unit }) {
   return (
@@ -28,7 +28,7 @@ function KV({ k, v, accent }) {
   );
 }
 
-export default function RightPanel({ summary, pieces, selectedIndex, onSelect, planName, editable, onSetTurn, onRemovePiece }) {
+export default function RightPanel({ summary, pieces, selectedIndex, onSelect, planName, editable, onSetTurn, onSetLateral, onRemovePiece }) {
   const sel = pieces?.find((p) => p.index === selectedIndex);
   const turnBtns = [
     { deg: -90, icon: CornerUpRight, title: "turn right 90°" },
@@ -77,7 +77,7 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
                 className="w-full text-left px-2.5 py-2 flex items-center gap-2.5"
               >
                 <span className="font-data text-[10px] text-zinc-600 w-4">{p.index + 1}</span>
-                <span className={`w-2 h-2 rounded-full shrink-0 ${p.type === "ramp" ? "bg-cyan-400" : "bg-zinc-400"}`} />
+                <span className={`w-2 h-2 rounded-full shrink-0 ${p.type === "platform" ? "bg-zinc-400" : "bg-cyan-400"}`} />
                 <div className="min-w-0 flex-1">
                   <div className="text-xs text-zinc-200 truncate">{p.label}</div>
                   <div className="font-data text-[10px] text-zinc-500">
@@ -91,28 +91,52 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
                 {!editable && <TurnIcon deg={p.turn_deg} />}
               </button>
               {editable && (
-                <div className="flex items-center gap-1 px-2.5 pb-2" data-testid={`piece-controls-${p.index}`}>
-                  <span className="text-[9px] text-zinc-600 mr-1">turn after:</span>
-                  {turnBtns.map((b) => (
+                <div className="px-2.5 pb-2 space-y-1.5" data-testid={`piece-controls-${p.index}`}>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[9px] text-zinc-600 mr-1">turn after:</span>
+                    {turnBtns.map((b) => (
+                      <button
+                        key={b.deg}
+                        data-testid={`turn-${b.deg}-${p.index}`}
+                        onClick={() => onSetTurn(p.id, b.deg)}
+                        title={b.title}
+                        className={`w-6 h-6 rounded-sm flex items-center justify-center transition-colors
+                          ${Math.round(p.turn_deg) === b.deg ? "bg-cyan-500 text-black" : "bg-zinc-800 text-zinc-400 hover:text-zinc-100"}`}
+                      >
+                        <b.icon className="w-3.5 h-3.5" />
+                      </button>
+                    ))}
                     <button
-                      key={b.deg}
-                      data-testid={`turn-${b.deg}-${p.index}`}
-                      onClick={() => onSetTurn(p.id, b.deg)}
-                      title={b.title}
-                      className={`w-6 h-6 rounded-sm flex items-center justify-center transition-colors
-                        ${Math.round(p.turn_deg) === b.deg ? "bg-cyan-500 text-black" : "bg-zinc-800 text-zinc-400 hover:text-zinc-100"}`}
+                      data-testid={`remove-piece-${p.index}`}
+                      onClick={() => onRemovePiece(p.id)}
+                      title="remove piece"
+                      className="ml-auto w-6 h-6 rounded-sm flex items-center justify-center bg-zinc-800 text-zinc-500 hover:text-rose-400 transition-colors"
                     >
-                      <b.icon className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
-                  ))}
-                  <button
-                    data-testid={`remove-piece-${p.index}`}
-                    onClick={() => onRemovePiece(p.id)}
-                    title="remove piece"
-                    className="ml-auto w-6 h-6 rounded-sm flex items-center justify-center bg-zinc-800 text-zinc-500 hover:text-rose-400 transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[9px] text-zinc-600 mr-1">lateral:</span>
+                    <button
+                      data-testid={`lateral-left-${p.index}`}
+                      onClick={() => onSetLateral(p.id, -1)}
+                      title="move 1 inch left"
+                      className="w-6 h-6 rounded-sm flex items-center justify-center bg-zinc-800 text-zinc-400 hover:text-cyan-300 transition-colors"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <span data-testid={`lateral-value-${p.index}`} className="font-data text-[10px] text-zinc-300 w-14 text-center">
+                      {p.lateral_in === 0 ? "center" : `${p.lateral_in > 0 ? "+" : ""}${p.lateral_in}"`}
+                    </span>
+                    <button
+                      data-testid={`lateral-right-${p.index}`}
+                      onClick={() => onSetLateral(p.id, 1)}
+                      title="move 1 inch right"
+                      className="w-6 h-6 rounded-sm flex items-center justify-center bg-zinc-800 text-zinc-400 hover:text-cyan-300 transition-colors"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -124,7 +148,7 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
       {sel && (
         <div className="p-4 border-t border-zinc-800 shrink-0" data-testid="piece-inspector">
           <div className="flex items-center gap-2 mb-2">
-            <span className={`w-2.5 h-2.5 rounded-full ${sel.type === "ramp" ? "bg-cyan-400" : "bg-zinc-400"}`} />
+            <span className={`w-2.5 h-2.5 rounded-full ${sel.type === "platform" ? "bg-zinc-400" : "bg-cyan-400"}`} />
             <span className="font-mono text-sm font-semibold text-zinc-50">{sel.label}</span>
           </div>
           <KV k="Type" v={sel.type} />
@@ -132,6 +156,7 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
           <KV k="Heading" v={`${sel.heading_deg}°`} />
           <KV k="Turn after" v={`${sel.turn_deg}°`} />
           <KV k="Start elevation" v={`${sel.base_elev_ft} ft`} />
+          <KV k="Lateral offset" v={sel.lateral_in === 0 ? "center" : `${sel.lateral_in > 0 ? "+" : ""}${sel.lateral_in} in`} accent={sel.lateral_in !== 0} />
           <KV k="Rise" v={`${sel.rise_in} in`} accent={sel.rise_in > 0} />
           <KV k="End elevation" v={`${sel.exit_elev_ft} ft`} accent />
           <KV k="3D model" v={sel.resolved ? "STEP matched" : "placeholder"} />

@@ -125,3 +125,25 @@ Accessibility-ramp designers / fabricators.
   to match. Do NOT change the parser.
 - Verified with a backend test: a 3ft-wide x 1ft-long x 0.2ft-up part maps to canonical X=1, Y=0.2, Z=3.
 - NOTE: still applies at UPLOAD time — re-upload parts to pick up the new mapping.
+
+## Update 2026-06 (i) — starter import, platform drop/gaps, lateral adjust, named async export
+- **Starter import**: 3rd import section ("Starter Import"); behaves exactly like a ramp (sloped, cos/sin
+  chaining) but the stored length = parsed filename length − 0.25 ft (App.handleUploadSteps). geometry.SLOPED
+  = (ramp, starter) everywhere (run_for/rise_for/build_piece_glb/placeholder regex/build_step/summary).
+- **Platform drop + gaps** (geometry.compute_assembly rewritten to a moving connection-point model):
+  a platform's deck sits PLATFORM_DROP_FT = 34" BELOW the current continuous deck elevation; its near edge
+  sits RAMP_PLAT_GAP_FT = 0.5" from the previous ramp end; it does NOT change the continuous deck elevation.
+  The ramp AFTER a platform resumes at the SAME elevation the previous ramp ended at, and starts 0.5" past the
+  platform's far (oversized) edge. Ramp→ramp still chains seamlessly. Verified numerically.
+- **Lateral adjust**: per-piece `lateral_in` (inches), starts centered; Left/Right buttons in RightPanel move
+  1"/click (App.handleSetLateral persists). Applied as a width-direction offset baked into entry_x/entry_z, so
+  it shows in both the viewer and the exported STEP. Non-propagating (only shifts that piece).
+- **Named + async export** (fixes a 502): real-part assemblies are huge (~36MB/part B-rep) so a synchronous
+  build (~57s + ~200-350MB) blew past the 60s origin timeout. Now:
+  POST /api/plan/{id}/export {filename} -> starts a background build (run_in_executor) to local disk
+  (tempfile ramp_exports/{job}.step, pruned >30min); GET /api/export/{job}/status polls; GET
+  /api/export/{job}/download streams via FileResponse (TTFB ~0.14s, no timeout). Frontend: a popup names the
+  file, shows "Building…", polls, then downloads. step_export refactored: _build_compound + build_step_to_file
+  + shape_to_step_file (writes STEP straight to disk, no 300MB in memory). Verified end-to-end externally
+  (200MB file, HTTP 200, custom filename).
+- NOTE: the assembly changes (drop/gaps/lateral/starter-as-ramp) apply LIVE (no re-upload needed).

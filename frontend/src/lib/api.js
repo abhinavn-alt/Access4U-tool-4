@@ -35,7 +35,10 @@ export const api = {
     fd.append("file", file);
     return http.post("/mapping/upload", fd).then((r) => r.data);
   },
-  exportUrl: (id) => `${API}/plan/${id}/export`,
+  startExport: (id, filename) => http.post(`/plan/${id}/export`, { filename }).then((r) => r.data),
+  exportStatus: (jobId) => http.get(`/export/${jobId}/status`).then((r) => r.data),
+  exportDownloadUrl: (jobId, filename) =>
+    `${API}/export/${jobId}/download${filename ? `?filename=${encodeURIComponent(filename)}` : ""}`,
   samplePdfUrl: `${API}/samples/pdf`,
   sampleMappingUrl: `${API}/samples/mapping`,
 };

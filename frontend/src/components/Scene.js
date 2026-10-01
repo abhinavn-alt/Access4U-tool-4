@@ -12,7 +12,7 @@ function PieceModel({ piece, selected, onSelect }) {
   const url = `${FILE_BASE}${piece.model_url}`;
   const { scene } = useGLTF(url);
   const cloned = useMemo(() => scene.clone(true), [scene]);
-  const runX = piece.run_ft ?? piece.length_ft;
+  const runX = piece.vis_len_ft ?? piece.run_ft ?? piece.length_ft;
 
   return (
     <group

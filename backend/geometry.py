@@ -25,22 +25,25 @@ RAMP_ANGLE = math.atan2(1.0, 12.0)        # 1 in rise per 12 in run -> 4.76 deg
 COS_A = math.cos(RAMP_ANGLE)
 SIN_A = math.sin(RAMP_ANGLE)
 PLATFORM_OVERSIZE = 0.25                   # 3 inches, both directions
+PLATFORM_DROP_FT = 34.0 / 12.0             # platform deck sits 34" below the ramp exit
+RAMP_PLAT_GAP_FT = 0.5 / 12.0              # 0.5" gap between a ramp end and the platform
+SLOPED = ("ramp", "starter")               # starter chains like a ramp (0.25ft already removed)
 
 
 def run_for(piece_type: str, length_ft: float) -> float:
     """Horizontal run a piece contributes to the layout."""
-    return float(length_ft) * COS_A if piece_type == "ramp" else float(length_ft)
+    return float(length_ft) * COS_A if piece_type in SLOPED else float(length_ft)
 
 
 def rise_for(piece_type: str, length_ft: float) -> float:
-    return float(length_ft) * SIN_A if piece_type == "ramp" else 0.0
+    return float(length_ft) * SIN_A if piece_type in SLOPED else 0.0
 
 
 def placeholder_name(piece_type: str, length_ft: float, width_ft: float) -> str:
     return f"placeholder2_{piece_type}_{length_ft:g}x{width_ft:g}.glb"
 
 
-_PH_RE = re.compile(r"placeholder2_(ramp|platform)_([\d.]+)x([\d.]+)\.glb$")
+_PH_RE = re.compile(r"placeholder2_(ramp|platform|starter)_([\d.]+)x([\d.]+)\.glb$")
 
 
 def parse_placeholder_name(name: str):
@@ -55,7 +58,7 @@ def build_piece_glb(piece_type: str, length_ft: float, width_ft: float) -> bytes
     W = float(width_ft)
     t = DECK_THICKNESS
 
-    if piece_type == "ramp":
+    if piece_type in SLOPED:
         run = L * COS_A
         rise = L * SIN_A
         v = np.array([
@@ -97,26 +100,61 @@ def build_placeholder_glb(name: str) -> bytes | None:
 
 
 def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
-    x = z = elev = heading = 0.0
+    """Chain pieces along a moving connection point.
+
+    * ramp / starter: entry sits at the connection point; advances the connection by
+      its horizontal run and raises the continuous deck elevation by its rise.
+    * platform: deck is dropped PLATFORM_DROP_FT below the current deck elevation and
+      its near edge sits RAMP_PLAT_GAP_FT from the previous ramp end; it does NOT change
+      the continuous deck elevation, so the ramp after it resumes at the same height. The
+      connection advances past the platform's far edge (+ one more gap).
+    * lateral_in: per-piece sideways shift (inches) along the piece width; starts centered.
+    """
+    cx = cz = c_elev = heading = 0.0  # connection point (world) + continuous deck elevation
+    ox = PLATFORM_OVERSIZE / 2.0
     placed = []
     for idx, p in enumerate(pieces):
         L = float(p["length_ft"])
         W = float(p["width_ft"])
         ptype = p["type"]
-        run = run_for(ptype, L)
-        rise = rise_for(ptype, L)
+        lateral_ft = float(p.get("lateral_in", 0.0)) / 12.0
 
         p["_resolved"] = False
         model_url = model_resolver(p)
         if not model_url:
             model_url = f"/api/files/models/{placeholder_name(ptype, L, W)}"
 
-        entry_x, entry_z, base_elev, h = x, z, elev, heading
-        x += run * math.cos(heading)
-        z += run * math.sin(heading)
-        elev += rise
-        heading += math.radians(float(p.get("turn_deg", 0.0)))
+        # lateral offset = piece local +Z after the -heading rotation
+        lat_dx = -math.sin(heading) * lateral_ft
+        lat_dz = math.cos(heading) * lateral_ft
+        ch, sh = math.cos(heading), math.sin(heading)
 
+        if ptype == "platform":
+            run = 0.0
+            rise = 0.0
+            off = RAMP_PLAT_GAP_FT + ox           # entry origin past the ramp end
+            entry_x = cx + off * ch + lat_dx
+            entry_z = cz + off * sh + lat_dz
+            base_elev = c_elev - PLATFORM_DROP_FT
+            exit_elev = base_elev
+            vis_len = L
+            adv = L + 2.0 * ox + 2.0 * RAMP_PLAT_GAP_FT  # past far edge + one more gap
+            new_cx = cx + adv * ch
+            new_cz = cz + adv * sh
+            new_elev = c_elev                      # continuous ramp line unchanged
+        else:  # ramp or starter (sloped)
+            run = run_for(ptype, L)
+            rise = rise_for(ptype, L)
+            entry_x = cx + lat_dx
+            entry_z = cz + lat_dz
+            base_elev = c_elev
+            exit_elev = base_elev + rise
+            vis_len = run
+            new_cx = cx + run * ch
+            new_cz = cz + run * sh
+            new_elev = c_elev + rise
+
+        h = heading
         placed.append({
             "id": p.get("id", str(idx)),
             "index": idx,
@@ -125,6 +163,8 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
             "length_ft": round(L, 3),
             "width_ft": round(W, 3),
             "run_ft": round(run, 4),
+            "vis_len_ft": round(vis_len, 4),
+            "lateral_in": round(float(p.get("lateral_in", 0.0)), 2),
             "heading_rad": round(h, 6),
             "heading_deg": round(math.degrees(h), 2),
             "turn_deg": round(float(p.get("turn_deg", 0.0)), 2),
@@ -133,10 +173,13 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
             "base_elev_ft": round(base_elev, 4),
             "rise_ft": round(rise, 4),
             "rise_in": round(rise * 12.0, 2),
-            "exit_elev_ft": round(base_elev + rise, 4),
+            "exit_elev_ft": round(exit_elev, 4),
             "model_url": model_url,
             "resolved": bool(p.get("_resolved", False)),
         })
+
+        cx, cz, c_elev = new_cx, new_cz, new_elev
+        heading += math.radians(float(p.get("turn_deg", 0.0)))
     return placed
 
 
@@ -153,6 +196,6 @@ def assembly_summary(placed: list[dict]) -> dict:
         "total_rise_in": round(total_rise * 12.0, 1),
         "max_elev_ft": round(max_elev, 3),
         "piece_count": len(placed),
-        "ramp_count": sum(1 for p in placed if p["type"] == "ramp"),
+        "ramp_count": sum(1 for p in placed if p["type"] in SLOPED),
         "platform_count": sum(1 for p in placed if p["type"] == "platform"),
     }
