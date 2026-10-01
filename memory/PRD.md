@@ -102,3 +102,17 @@ Accessibility-ramp designers / fabricators.
   are kept exact and overlap naturally as intended.
 - NOTE: normalization happens at UPLOAD time, so STEP parts must be re-uploaded to pick up this fix.
 - Verified with a targeted backend test (part w/ overhang stays true size, not shrunk).
+
+## Update 2026-06 (g) — bulk STEP import + filename auto-parsing
+- Replaced the single-file STEP form (description/type/length/width inputs + type dropdown) with TWO
+  dedicated multi-file import sections in the Import tab: "Ramp Import (STEP)" and "Platform Import (STEP)".
+  The section itself sets the piece type (no more dropdown).
+- Each section accepts MANY .step/.stp files at once (multi-select or drag-drop). For every file the
+  metadata is auto-derived (no typing): description = filename (ext stripped), length_ft = 1st number in
+  the name, width_ft = 2nd number (default 4 if absent). `parseStepName` in App.js; files with no length
+  number are skipped with a toast.
+- App.handleUploadSteps(type, files) uploads each file sequentially via the existing POST /api/library/upload
+  (OCP is CPU-heavy, so sequential), then refreshes library + assembly once; summary toast reports count.
+- Shared "3D Library (N)" list below both sections (shows type dot, description, length×width, delete).
+- Verified end-to-end via Playwright: 2 ramps + 1 platform uploaded in two multi-file drops, all parsed
+  correctly (8×4, 10×4 ramps; 5×6 platform). No compile errors.

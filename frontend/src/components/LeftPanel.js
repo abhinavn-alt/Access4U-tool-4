@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
 import {
   Upload, Boxes, Table2, FileDown, Layers, Trash2, Sparkles, Loader2, FileBox,
-  Plus, Hammer, FilePlus2, MousePointerClick,
+  Plus, Hammer, FilePlus2, MousePointerClick, TrendingUp, Square,
 } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -45,6 +45,35 @@ function Dropzone({ label, hint, accept, onFile, testid, busy }) {
     </div>
   );
 }
+
+function MultiDropzone({ label, hint, accept, onFiles, testid, busy }) {
+  const ref = useRef();
+  const [drag, setDrag] = useState(false);
+  const handle = (fl) => {
+    const arr = Array.from(fl || []);
+    if (arr.length) onFiles(arr);
+  };
+  return (
+    <div
+      data-testid={testid}
+      onClick={() => !busy && ref.current?.click()}
+      onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+      onDragLeave={() => setDrag(false)}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); handle(e.dataTransfer.files); }}
+      className={`group cursor-pointer rounded-md border border-dashed p-4 text-center transition-all duration-150
+        ${drag ? "border-cyan-400 bg-cyan-500/10" : "border-zinc-700 bg-black/40 hover:border-cyan-400/70 hover:bg-zinc-800/60"}`}
+    >
+      <input ref={ref} type="file" accept={accept} multiple className="hidden"
+        onChange={(e) => { handle(e.target.files); e.target.value = ""; }} />
+      <div className="flex flex-col items-center gap-1.5">
+        {busy ? <Loader2 className="w-5 h-5 text-cyan-400 animate-spin" /> : <Upload className="w-5 h-5 text-zinc-500 group-hover:text-cyan-400 transition-colors" />}
+        <div className="font-mono text-xs text-zinc-200">{label}</div>
+        <div className="text-[10px] text-zinc-500 leading-relaxed">{hint}</div>
+      </div>
+    </div>
+  );
+}
+
 
 function TabBtn({ active, onClick, icon: Icon, label, testid }) {
   return (
@@ -144,22 +173,10 @@ function BuildTab({ library, onNewLayout, onAddPiece, busy }) {
 export default function LeftPanel({
   tab, setTab,
   plans, currentPlanId, onSelectPlan, onDeletePlan, onUploadPlan, onSeed,
-  library, onUploadStep, onDeleteLib,
+  library, onUploadSteps, onDeleteLib,
   mapping, onUploadMapping, currentPlan, busy,
   onNewLayout, onAddPiece,
 }) {
-  const [stepForm, setStepForm] = useState({ description: "", type: "ramp", length_ft: "", width_ft: "4" });
-  const [stepFile, setStepFile] = useState(null);
-  const stepRef = useRef();
-
-  const submitStep = async () => {
-    if (!stepFile || !stepForm.description || !stepForm.length_ft) return;
-    await onUploadStep({ file: stepFile, ...stepForm });
-    setStepForm({ description: "", type: "ramp", length_ft: "", width_ft: "4" });
-    setStepFile(null);
-    if (stepRef.current) stepRef.current.value = "";
-  };
-
   return (
     <div
       data-testid="left-dock"
@@ -228,43 +245,31 @@ export default function LeftPanel({
               </div>
             </Section>
 
-            <Section icon={FileBox} title="3D Library (STEP)" testid="section-library">
-              <input ref={stepRef} type="file" accept=".step,.stp" data-testid="step-file-input"
-                onChange={(e) => setStepFile(e.target.files?.[0] || null)}
-                className="block w-full text-[11px] text-zinc-400 file:mr-2 file:py-1 file:px-2 file:rounded-sm file:border-0 file:bg-zinc-800 file:text-zinc-200 file:text-[11px] file:cursor-pointer" />
-              <div className="grid grid-cols-2 gap-2">
-                <input data-testid="step-description-input" placeholder="Description (label)" value={stepForm.description}
-                  onChange={(e) => setStepForm({ ...stepForm, description: e.target.value })}
-                  className="col-span-2 bg-black/50 border border-zinc-800 focus:border-cyan-400 focus:outline-none text-xs font-data h-8 rounded-sm px-2 text-zinc-100" />
-                <select data-testid="step-type-select" value={stepForm.type}
-                  onChange={(e) => setStepForm({ ...stepForm, type: e.target.value })}
-                  className="bg-black/50 border border-zinc-800 focus:border-cyan-400 focus:outline-none text-xs font-data h-8 rounded-sm px-2 text-zinc-100">
-                  <option value="ramp">ramp</option>
-                  <option value="platform">platform</option>
-                </select>
-                <div className="flex gap-1.5">
-                  <input data-testid="step-length-input" placeholder="len ft" value={stepForm.length_ft}
-                    onChange={(e) => setStepForm({ ...stepForm, length_ft: e.target.value })}
-                    className="w-1/2 bg-black/50 border border-zinc-800 focus:border-cyan-400 focus:outline-none text-xs font-data h-8 rounded-sm px-2 text-zinc-100" />
-                  <input data-testid="step-width-input" placeholder="wid ft" value={stepForm.width_ft}
-                    onChange={(e) => setStepForm({ ...stepForm, width_ft: e.target.value })}
-                    className="w-1/2 bg-black/50 border border-zinc-800 focus:border-cyan-400 focus:outline-none text-xs font-data h-8 rounded-sm px-2 text-zinc-100" />
+            <Section icon={TrendingUp} title="Ramp Import (STEP)" testid="section-ramp-import">
+              <MultiDropzone testid="ramp-import-dropzone" label="Drop / choose ramp .step files"
+                hint="select many · name → label · 1st number = length ft · 2nd number = width ft"
+                accept=".step,.stp" onFiles={(files) => onUploadSteps("ramp", files)} busy={busy === "step"} />
+            </Section>
+
+            <Section icon={Square} title="Platform Import (STEP)" testid="section-platform-import">
+              <MultiDropzone testid="platform-import-dropzone" label="Drop / choose platform .step files"
+                hint="select many · name → label · 1st number = length ft · 2nd number = width ft"
+                accept=".step,.stp" onFiles={(files) => onUploadSteps("platform", files)} busy={busy === "step"} />
+            </Section>
+
+            <Section icon={FileBox} title={`3D Library (${library?.length || 0})`} testid="section-library">
+              {(!library || library.length === 0) ? (
+                <div className="text-[11px] text-zinc-500 leading-relaxed">
+                  No parts yet. Import your ramp &amp; platform STEP files above — dimensions are read from each filename.
                 </div>
-              </div>
-              <button data-testid="upload-step-btn" onClick={submitStep}
-                disabled={!stepFile || !stepForm.description || !stepForm.length_ft || busy === "step"}
-                className="w-full h-8 rounded-sm border border-cyan-500/60 text-cyan-300 text-xs font-semibold hover:bg-cyan-500/10 transition-colors disabled:opacity-40 flex items-center justify-center gap-1.5">
-                {busy === "step" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                Add STEP to Library
-              </button>
-              {library?.length > 0 && (
-                <div className="max-h-32 overflow-y-auto scroll-thin space-y-1 pt-1">
+              ) : (
+                <div className="max-h-48 overflow-y-auto scroll-thin space-y-1">
                   {library.map((l) => (
-                    <div key={l.id} data-testid={`lib-item-${l.id}`} className="flex items-center gap-2 px-2 py-1 rounded-sm bg-zinc-800/40 text-[11px]">
-                      <span className={`w-1.5 h-1.5 rounded-full ${l.type === "ramp" ? "bg-cyan-400" : "bg-zinc-400"}`} />
+                    <div key={l.id} data-testid={`lib-item-${l.id}`} className="flex items-center gap-2 px-2 py-1.5 rounded-sm bg-zinc-800/40 text-[11px]">
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${l.type === "ramp" ? "bg-cyan-400" : "bg-zinc-400"}`} />
                       <span className="truncate flex-1 text-zinc-200">{l.description}</span>
-                      <span className="font-data text-[10px] text-zinc-500">{l.length_ft}'</span>
-                      <button onClick={() => onDeleteLib(l.id)} data-testid={`lib-delete-${l.id}`} className="text-zinc-600 hover:text-rose-400">
+                      <span className="font-data text-[10px] text-zinc-500 shrink-0">{l.length_ft}×{l.width_ft}'</span>
+                      <button onClick={() => onDeleteLib(l.id)} data-testid={`lib-delete-${l.id}`} className="text-zinc-600 hover:text-rose-400 shrink-0">
                         <Trash2 className="w-3 h-3" />
                       </button>
                     </div>

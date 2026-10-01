@@ -10,6 +10,16 @@ function uid() {
   return (crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 }
 
+function parseStepName(filename) {
+  const base = filename.replace(/\.(step|stp)$/i, "").trim();
+  const nums = base.match(/\d+(?:\.\d+)?/g) || [];
+  return {
+    description: base,
+    length_ft: parseFloat(nums[0]) || 0,
+    width_ft: nums[1] !== undefined ? parseFloat(nums[1]) : 4,
+  };
+}
+
 function App() {
   const [plans, setPlans] = useState([]);
   const [currentPlan, setCurrentPlan] = useState(null);
@@ -161,12 +171,25 @@ function App() {
       }
     });
 
-  const handleUploadStep = (payload) =>
+  const handleUploadSteps = (type, files) =>
     withBusy("step", async () => {
-      await api.uploadStep(payload);
+      let ok = 0;
+      const failed = [];
+      for (const file of files) {
+        const { description, length_ft, width_ft } = parseStepName(file.name);
+        if (!(length_ft > 0)) { failed.push(`${file.name} (no length number)`); continue; }
+        try {
+          await api.uploadStep({ file, description, type, length_ft, width_ft });
+          ok++;
+        } catch (e) {
+          failed.push(file.name);
+        }
+      }
       await refreshSide();
       if (currentPlan) await loadAssembly(currentPlan);
-    }, "STEP converted & added to library");
+      if (ok) toast.success(`Added ${ok} ${type}${ok > 1 ? "s" : ""} to library`);
+      if (failed.length) toast.error(`${failed.length} failed: ${failed.join(", ")}`);
+    });
 
   const handleDeleteLib = (id) =>
     withBusy("libdel", async () => {
@@ -204,7 +227,7 @@ function App() {
         onUploadPlan={handleUploadPlan}
         onSeed={handleSeed}
         library={library}
-        onUploadStep={handleUploadStep}
+        onUploadSteps={handleUploadSteps}
         onDeleteLib={handleDeleteLib}
         mapping={mapping}
         onUploadMapping={handleUploadMapping}
