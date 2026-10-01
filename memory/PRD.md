@@ -147,3 +147,22 @@ Accessibility-ramp designers / fabricators.
   + shape_to_step_file (writes STEP straight to disk, no 300MB in memory). Verified end-to-end externally
   (200MB file, HTTP 200, custom filename).
 - NOTE: the assembly changes (drop/gaps/lateral/starter-as-ramp) apply LIVE (no re-upload needed).
+
+## Update 2026-06 (j) — forward/backward nudge buttons
+- Added per-piece `forward_in` (inches) alongside `lateral_in`: moves a piece along its OWN flow axis
+  (local +X after -heading rotation). RightPanel "fwd/back" row (ChevronUp=forward, ChevronDown=back),
+  App.handleSetForward persists ±1"/click; baked into entry_x/entry_z so it shows in viewer + export.
+  Verified: forward +12in -> entry_x +1ft; UI persists (shows -1" after net -1 clicks).
+- PENDING (user prefers): auto-maintain 0.5" clearance between a rotated ramp and the platform it sits on
+  so rotation never intersects. Needs a screenshot/clearer geometry of the ramp-on-platform configuration
+  before implementing; forward/backward buttons are the accepted manual fallback for now.
+
+## Update 2026-06 (k) — auto 0.5" clearance for rotated ramps off a platform
+- When a ramp/starter immediately follows a platform and is rotated (turn applied at the platform), it is
+  auto-pushed along the platform's forward direction by (ramp_width/2)*|sin(phi)|, phi = ramp heading -
+  platform heading. This keeps the whole rotated footprint's nearest corner at the existing 0.5" gap from
+  the platform edge; pivot stays the centerline entry (per user). Straight (phi=0) -> 0 push (unchanged).
+  The push propagates to the connection point (real translation); manual lateral/forward offsets remain
+  non-propagating fine-tuning on top. `auto_clear_in` returned per piece + shown in the inspector.
+- Verified numerically (90deg -> push = W/2 = 24in; straight -> 0) and visually (turned ramp clears the
+  platform in a near top-down view). Forward/backward nudge buttons retained for manual fine-tuning.

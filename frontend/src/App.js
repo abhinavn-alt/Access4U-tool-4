@@ -117,6 +117,7 @@ function App() {
         width_ft: Number(item.width_ft),
         turn_deg: 0,
         lateral_in: 0,
+        forward_in: 0,
       };
       const asm = await persistPieces(p.id, [...planPiecesRef.current, piece]);
       setSelectedIndex((asm?.pieces?.length || 1) - 1);
@@ -134,6 +135,15 @@ function App() {
       if (!currentPlan?.id) return;
       const np = planPiecesRef.current.map((x) =>
         x.id === pieceId ? { ...x, lateral_in: (Number(x.lateral_in) || 0) + delta } : x
+      );
+      await persistPieces(currentPlan.id, np);
+    });
+
+  const handleSetForward = (pieceId, delta) =>
+    withBusy("forward", async () => {
+      if (!currentPlan?.id) return;
+      const np = planPiecesRef.current.map((x) =>
+        x.id === pieceId ? { ...x, forward_in: (Number(x.forward_in) || 0) + delta } : x
       );
       await persistPieces(currentPlan.id, np);
     });
@@ -259,6 +269,7 @@ function App() {
         editable={currentPlan?.source_filename === "builder"}
         onSetTurn={handleSetTurn}
         onSetLateral={handleSetLateral}
+        onSetForward={handleSetForward}
         onRemovePiece={handleRemovePiece}
       />
 

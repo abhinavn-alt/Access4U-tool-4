@@ -1,5 +1,5 @@
 import React from "react";
-import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed, Trash2, ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
+import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed, Trash2, ArrowUp, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from "lucide-react";
 
 function Metric({ label, value, unit }) {
   return (
@@ -28,7 +28,7 @@ function KV({ k, v, accent }) {
   );
 }
 
-export default function RightPanel({ summary, pieces, selectedIndex, onSelect, planName, editable, onSetTurn, onSetLateral, onRemovePiece }) {
+export default function RightPanel({ summary, pieces, selectedIndex, onSelect, planName, editable, onSetTurn, onSetLateral, onSetForward, onRemovePiece }) {
   const sel = pieces?.find((p) => p.index === selectedIndex);
   const turnBtns = [
     { deg: -90, icon: CornerUpRight, title: "turn right 90°" },
@@ -137,6 +137,28 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[9px] text-zinc-600 mr-1">fwd/back:</span>
+                    <button
+                      data-testid={`forward-back-${p.index}`}
+                      onClick={() => onSetForward(p.id, -1)}
+                      title="move 1 inch backward"
+                      className="w-6 h-6 rounded-sm flex items-center justify-center bg-zinc-800 text-zinc-400 hover:text-cyan-300 transition-colors"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                    <span data-testid={`forward-value-${p.index}`} className="font-data text-[10px] text-zinc-300 w-14 text-center">
+                      {p.forward_in === 0 ? "0\"" : `${p.forward_in > 0 ? "+" : ""}${p.forward_in}"`}
+                    </span>
+                    <button
+                      data-testid={`forward-fwd-${p.index}`}
+                      onClick={() => onSetForward(p.id, 1)}
+                      title="move 1 inch forward"
+                      className="w-6 h-6 rounded-sm flex items-center justify-center bg-zinc-800 text-zinc-400 hover:text-cyan-300 transition-colors"
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -157,6 +179,8 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
           <KV k="Turn after" v={`${sel.turn_deg}°`} />
           <KV k="Start elevation" v={`${sel.base_elev_ft} ft`} />
           <KV k="Lateral offset" v={sel.lateral_in === 0 ? "center" : `${sel.lateral_in > 0 ? "+" : ""}${sel.lateral_in} in`} accent={sel.lateral_in !== 0} />
+          <KV k="Fwd / back offset" v={sel.forward_in === 0 ? "0 in" : `${sel.forward_in > 0 ? "+" : ""}${sel.forward_in} in`} accent={sel.forward_in !== 0} />
+          {sel.auto_clear_in > 0 && <KV k="Auto clearance" v={`${sel.auto_clear_in} in`} accent />}
           <KV k="Rise" v={`${sel.rise_in} in`} accent={sel.rise_in > 0} />
           <KV k="End elevation" v={`${sel.exit_elev_ft} ft`} accent />
           <KV k="3D model" v={sel.resolved ? "STEP matched" : "placeholder"} />
