@@ -116,3 +116,12 @@ Accessibility-ramp designers / fabricators.
 - Shared "3D Library (N)" list below both sections (shows type dot, description, length×width, delete).
 - Verified end-to-end via Playwright: 2 ramps + 1 platform uploaded in two multi-file drops, all parsed
   correctly (8×4, 10×4 ramps; 5×6 platform). No compile errors.
+
+## Update 2026-06 (h) — fixed STEP axis mapping (no more rotated short ramps)
+- Replaced the bbox-based axis auto-detect in `step_export._canonicalize` (it guessed largest extent =
+  length, which rotated short ramps whose width > length) with a FIXED axis permutation based on the
+  user's file standard: file X=width, Y=length, Z=up -> canonical X=length, Y=up, Z=width (det +1).
+- Filename parsing convention UNCHANGED per user (1st number=length, 2nd number=width); user names files
+  to match. Do NOT change the parser.
+- Verified with a backend test: a 3ft-wide x 1ft-long x 0.2ft-up part maps to canonical X=1, Y=0.2, Z=3.
+- NOTE: still applies at UPLOAD time — re-upload parts to pick up the new mapping.

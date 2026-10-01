@@ -93,33 +93,20 @@ def _translate(shape, dx, dy, dz):
 
 
 def _canonicalize(shape):
-    """Auto-orient (length->X, up->Y, width->Z) and convert to feet, preserving the
-    part's EXACT real dimensions (no fit-to-bbox scaling), then rest at origin.
+    """Map the file's FIXED axis standard into our canonical frame and convert to
+    feet, preserving the part's EXACT real dimensions (no fit-to-bbox scaling).
 
-    Only a pure axis permutation (rotation) + a unit conversion (mm->ft) are applied,
-    so overhanging / intersecting parts never shrink the true deck length. The
-    horizontal spacing in the assembly stays the nominal cos(4.76)*length, which the
-    real part's deck already matches."""
-    b = _bbox(shape)
-    ext = [b[3] - b[0], b[4] - b[1], b[5] - b[2]]
-    L = int(np.argmax(ext))
-    others = [i for i in range(3) if i != L]
-    up = others[0] if ext[others[0]] <= ext[others[1]] else others[1]
-    W = [i for i in others if i != up][0]
+    File standard (per user): X = width, Y = length/flow, Z = up.
+    Canonical frame (internal, shared with placeholders): X = length/flow, Y = up, Z = width.
+    So: canonical_X = file_Y, canonical_Y = file_Z, canonical_Z = file_X.
 
-    M = [[0.0] * 3 for _ in range(3)]
-    M[0][L] = 1.0
-    M[1][up] = 1.0
-    M[2][W] = 1.0
-    det = (M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1])
-           - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
-           + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]))
-    if det < 0:
-        M[2] = [-v for v in M[2]]
+    This is a fixed axis permutation (NOT a bbox guess), so short ramps whose width
+    exceeds their length are never rotated incorrectly."""
+    # new_X = old_Y, new_Y = old_Z, new_Z = old_X  (cyclic, det = +1)
     rot = gp_Trsf()
-    rot.SetValues(M[0][0], M[0][1], M[0][2], 0,
-                  M[1][0], M[1][1], M[1][2], 0,
-                  M[2][0], M[2][1], M[2][2], 0)
+    rot.SetValues(0, 1, 0, 0,
+                  0, 0, 1, 0,
+                  1, 0, 0, 0)
     shape = _xform(shape, rot)
 
     # unit conversion only (mm -> ft): keeps the part's exact real size
