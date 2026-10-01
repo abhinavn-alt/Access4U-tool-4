@@ -181,3 +181,15 @@ Accessibility-ramp designers / fabricators.
   through its outgoing connection too.
 - Verified numerically (straight far-edge center; right/left side-edge at +/-2.667' for a 5' platform;
   r3 begins exactly at r2's moved end) and visually top-down on a clean Ramp->Plat(turn)->Ramp plan.
+
+## Update 2026-06 (m) — export as ONE combined component (no break-apart in CAD)
+- The STEP was being written as an assembly of separate products (one per piece), so CAD imported each
+  piece as its own body and they'd scatter. Fix in step_export.shape_to_step_file: construct the
+  STEPControl_Writer FIRST (this registers the STEP static params), then set
+  Interface_Static.SetCVal_s("write.step.assembly", "Off"). Now the whole compound is written as a single
+  flat product (all solids under one PRODUCT, 0 NEXT_ASSEMBLY_USAGE_OCCURRENCE).
+- NOTE: the 0.5" gaps mean a true single fused solid isn't geometrically possible (and booleaning the
+  ~36MB parts is crash-prone); this writes one product/component containing all the solids, which is what
+  stops the break-apart.
+- Verified: placeholder 3-piece -> 1 PRODUCT / 0 assembly links / 3 solids; real 10-part 347MB export ->
+  1 PRODUCT / 0 assembly links. Units still FT.

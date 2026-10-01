@@ -70,8 +70,11 @@ def shape_to_step_bytes(shape, unit: str = "FT") -> bytes:
 
 
 def shape_to_step_file(shape, path: str, unit: str = "FT") -> None:
+    w = STEPControl_Writer()  # constructing the writer registers the STEP static params
     Interface_Static.SetCVal_s("write.step.unit", unit)
-    w = STEPControl_Writer()
+    # emit ONE flat product (not an assembly of sub-products) so CAD imports the
+    # whole thing as a single combined component instead of separate pieces
+    Interface_Static.SetCVal_s("write.step.assembly", "Off")
     w.Transfer(shape, STEPControl_AsIs)
     if w.Write(path) != IFSelect_RetDone:
         raise RuntimeError("STEP write failed")
