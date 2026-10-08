@@ -147,6 +147,15 @@ def compute_assembly(pieces: list[dict], model_resolver) -> list[dict]:
                 # straight-through: leave at the far edge, centered, same direction
                 new_cx = origin_x + (L + ox + gap) * ch
                 new_cz = origin_z + (L + ox + gap) * sh
+            elif abs(abs(turn) - math.pi) < 1e-3:
+                # U-turn (switchback): reverse direction and run back parallel, flush
+                # (+gap) against the platform's far lateral edge beside the incoming ramp.
+                nxt = pieces[idx + 1] if idx + 1 < len(pieces) else None
+                next_w = float(nxt["width_ft"]) if nxt and nxt.get("type") in SLOPED else W
+                back = ox + gap
+                lat_off = W / 2.0 + ox + gap + next_w / 2.0
+                new_cx = origin_x - back * ch + lat_off * latx
+                new_cz = origin_z - back * sh + lat_off * latz
             else:
                 # turn: leave from the centered side edge (flush + gap), perpendicular
                 s = 1.0 if turn > 0 else -1.0

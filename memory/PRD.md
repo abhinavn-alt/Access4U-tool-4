@@ -193,3 +193,13 @@ Accessibility-ramp designers / fabricators.
   stops the break-apart.
 - Verified: placeholder 3-piece -> 1 PRODUCT / 0 assembly links / 3 solids; real 10-part 347MB export ->
   1 PRODUCT / 0 assembly links. Units still FT.
+
+## Update 2026-06 (n) — U-turn (180°) switchback option
+- Added a 4th turn button under Piece Sequence: U-turn 180° (IterationCw icon); TurnIcon shows it in the
+  sequence list for |deg|~180.
+- geometry.compute_assembly platform branch handles abs(turn)~pi: the outgoing ramp reverses direction and
+  runs back parallel, flush (+0.5" gap) against the platform's FAR lateral edge beside the incoming ramp.
+  Lateral offset = W_plat/2 + ox + gap + next_ramp_w/2 (peeks pieces[idx+1] width so the ramp's inner edge
+  lands exactly gap past the platform's far edge). Exits at the near edge (back = ox+gap), heading += 180.
+- Verified numerically (ramp2 inner edge = platform far edge + gap; heading 180) and visually (clean
+  Ramp->Plat(U-turn)->Ramp renders as a parallel switchback).

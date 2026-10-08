@@ -1,5 +1,5 @@
 import React from "react";
-import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed, Trash2, ArrowUp, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from "lucide-react";
+import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed, Trash2, ArrowUp, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, IterationCw } from "lucide-react";
 
 function Metric({ label, value, unit }) {
   return (
@@ -14,6 +14,7 @@ function Metric({ label, value, unit }) {
 }
 
 function TurnIcon({ deg }) {
+  if (Math.abs(Math.abs(deg) - 180) < 3) return <IterationCw className="w-3.5 h-3.5 text-amber-400" />;
   if (deg > 3) return <CornerUpLeft className="w-3.5 h-3.5 text-amber-400" />;
   if (deg < -3) return <CornerUpRight className="w-3.5 h-3.5 text-amber-400" />;
   return <Minus className="w-3.5 h-3.5 text-zinc-600" />;
@@ -34,6 +35,7 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
     { deg: -90, icon: CornerUpRight, title: "turn right 90°" },
     { deg: 0, icon: ArrowUp, title: "straight" },
     { deg: 90, icon: CornerUpLeft, title: "turn left 90°" },
+    { deg: 180, icon: IterationCw, title: "U-turn 180°" },
   ];
   return (
     <div
