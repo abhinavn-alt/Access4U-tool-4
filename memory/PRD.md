@@ -203,3 +203,16 @@ Accessibility-ramp designers / fabricators.
   lands exactly gap past the platform's far edge). Exits at the near edge (back = ox+gap), heading += 180.
 - Verified numerically (ramp2 inner edge = platform far edge + gap; heading 180) and visually (clean
   Ramp->Plat(U-turn)->Ramp renders as a parallel switchback).
+
+## Update 2026-06 (o) — download popup opens with empty filename; FIXED export units (mm -> feet)
+- Download popup: filename box now opens EMPTY (placeholder "assembly" still shown as hint) instead of
+  prefilling the plan name.
+- UNITS BUG: exported STEP measured in mm (~304.8x too small) — a 5ft piece came out ~5mm. Cause: the
+  whole pipeline carries coordinates as feet-valued numbers, but OCCT's STEP writer assumes its internal
+  unit is mm and rescales on write. Fix: step_export._build_compound scales the assembled compound
+  feet->mm (x MM_PER_FT=304.8) before the final Transfer; writer keeps write.step.unit='FT'. Output now
+  has coordinate value ~5 with a FOOT CONVERSION_BASED_UNIT (= 1524mm physical). Per-part storage path
+  (shape_to_step_bytes on canonicalized feet shapes) is unchanged — the scale is applied ONLY in the
+  assembly export (_build_compound), preserving the store/re-read balance.
+- Verified by testing_agent (iteration_4.json, 7/7): deterministic 5x3 placeholder -> FOOT unit +
+  coords -0.125..5.125; real 'My Ramp' export -> FOOT unit, max coord ~21.58 ft. Async export flow intact.

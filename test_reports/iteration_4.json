@@ -1,0 +1,29 @@
+{
+  "summary": "Verified STEP export units bug fix. Deterministic test with a 5ft x 3ft placeholder platform produced a STEP file that (a) starts with 'ISO-10303-21;', (b) declares a FOOT CONVERSION_BASED_UNIT with LENGTH_MEASURE_WITH_UNIT(304.8, MILLI metre), and (c) has CARTESIAN_POINT X extents from ~-0.125 to ~5.125 (feet) and Z extents ~±1.625 — exactly the expected feet-scale platform geometry (not the ~0.016 mm bug, not ~1524 mm literal). Async export flow (POST /api/plan/{id}/export -> job_id -> poll /api/export/{job_id}/status -> GET /download) works end to end with correct Content-Disposition filename. Real multi-part plan 'My Ramp' export also produced correct feet-scale output (max absolute coord ≈ 21.58 ft, FOOT unit present, 304.8 conv factor present). 7/7 pytest cases passed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_step_units_export.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "step_export._build_compound applies a final gp_Trsf scale (feet->mm) to the whole compound before writing — this is correct given OCCT's STEP writer rescaling, and the writer.step.unit='FT' declaration ensures CAD imports it as feet. Clear comment in code explains the rationale.",
+    "Writer static params (write.step.unit, write.step.assembly) are set AFTER STEPControl_Writer() construction as noted in the fix — kept as-is and verified working.",
+    "shape_to_step_file always applies these static settings but relies on process-global Interface_Static state; low risk given this is the only writer path."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "not tested (per request)"},
+  "seed_data_creation": "A plan named 'UNIT_TEST_FEET' is created and deleted within the deterministic test (test_06_cleanup).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Deterministic export test depends on class-ordered state (plan_id/job_id). Must run the whole TestStepExportUnitsDeterministic class, not a single method. Real-plan test skips if no 'My Ramp' plan exists. Pytest must be invoked with -o addopts='' to override /app/backend/pytest.ini xdist args, or run from /app with REACT_APP_BACKEND_URL in env.",
+  "rca of the issue": "Pre-fix: assembly carried feet-valued numbers but OCCT STEP writer internally assumes mm and rescales on write, so 5ft came out as 5mm (~0.016 ft worth). Fix: in step_export._build_compound, scale the compound by MM_PER_FT=304.8 before Transfer, and declare write.step.unit='FT' so the output reads 5 (coordinate) with a FOOT unit = 1524mm physical. Verified by direct STEP text parsing of CARTESIAN_POINT and CONVERSION_BASED_UNIT tuples."
+}
