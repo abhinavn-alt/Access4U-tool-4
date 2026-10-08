@@ -184,7 +184,7 @@ export default function LeftPanel({
 
   const openDownload = () => {
     if (!currentPlan) return;
-    setDlName(`${(currentPlan.name || "assembly").replace(/\.[^.]+$/, "")}_assembly`);
+    setDlName("");
     setShowDownload(true);
   };
 
