@@ -236,4 +236,9 @@ def _build_compound(placed: list[dict], shape_resolver):
         deck = _ramp(L, W) if p["type"] in ("ramp", "starter") else _platform(L, W)
         builder.Add(comp, _place(deck, p["entry_x"], base, p["entry_z"], heading))
 
-    return comp
+    # The whole pipeline carries coordinates as feet-valued numbers, but OCCT's STEP
+    # writer assumes its internal unit is mm and rescales on write. Scale feet->mm here
+    # so the FOOT-unit output lands on the correct physical size (e.g. 5 -> 1524mm = 5ft).
+    st = gp_Trsf()
+    st.SetScale(gp_Pnt(0, 0, 0), MM_PER_FT)
+    return _xform(comp, st)
