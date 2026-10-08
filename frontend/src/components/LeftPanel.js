@@ -300,7 +300,7 @@ export default function LeftPanel({
 
             <Section icon={Flag} title="Starter Import (STEP)" testid="section-starter-import">
               <MultiDropzone testid="starter-import-dropzone" label="Drop / choose starter .step files"
-                hint="like ramps · length used = name − 0.25 ft · 2nd number = width ft"
+                hint="like ramps · length used = name − 0.1875 ft · 2nd number = width ft"
                 accept=".step,.stp" onFiles={(files) => onUploadSteps("starter", files)} busy={busy === "step"} />
             </Section>
 

@@ -198,7 +198,7 @@ function App() {
       for (const file of files) {
         const parsed = parseStepName(file.name);
         let length_ft = parsed.length_ft;
-        if (type === "starter") length_ft = Math.max(0, length_ft - 0.25);
+        if (type === "starter") length_ft = Math.max(0, length_ft - 0.1875);
         const { description, width_ft } = parsed;
         if (!(length_ft > 0)) { failed.push(`${file.name} (no length number)`); continue; }
         try {
