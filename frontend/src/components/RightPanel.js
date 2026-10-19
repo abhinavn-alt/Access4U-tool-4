@@ -1,5 +1,5 @@
 import React from "react";
-import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed, Trash2, ArrowUp, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, IterationCw } from "lucide-react";
+import { TrendingUp, Ruler, MoveUp, ListOrdered, CornerUpRight, CornerUpLeft, Minus, CheckCircle2, CircleDashed, Trash2, ArrowUp, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, IterationCw, X } from "lucide-react";
 
 function Metric({ label, value, unit }) {
   return (
@@ -29,7 +29,7 @@ function KV({ k, v, accent }) {
   );
 }
 
-export default function RightPanel({ summary, pieces, selectedIndex, onSelect, planName, editable, onSetTurn, onSetLateral, onSetForward, onRemovePiece }) {
+export default function RightPanel({ summary, pieces, selectedIndex, onSelect, onDeselect, planName, editable, onSetTurn, onSetLateral, onSetForward, onRemovePiece }) {
   const sel = pieces?.find((p) => p.index === selectedIndex);
   const turnBtns = [
     { deg: -90, icon: CornerUpRight, title: "turn right 90°" },
@@ -173,7 +173,15 @@ export default function RightPanel({ summary, pieces, selectedIndex, onSelect, p
         <div className="p-4 border-t border-zinc-800 shrink-0" data-testid="piece-inspector">
           <div className="flex items-center gap-2 mb-2">
             <span className={`w-2.5 h-2.5 rounded-full ${sel.type === "platform" ? "bg-zinc-400" : "bg-cyan-400"}`} />
-            <span className="font-mono text-sm font-semibold text-zinc-50">{sel.label}</span>
+            <span className="font-mono text-sm font-semibold text-zinc-50 truncate">{sel.label}</span>
+            <button
+              data-testid="deselect-piece-btn"
+              onClick={onDeselect}
+              title="deselect (Esc)"
+              className="ml-auto flex items-center gap-1 px-2 h-6 rounded-sm bg-zinc-800 text-zinc-400 hover:text-zinc-100 text-[10px] transition-colors"
+            >
+              <X className="w-3 h-3" /> Deselect
+            </button>
           </div>
           <KV k="Type" v={sel.type} />
           <KV k="Length / Width" v={`${sel.length_ft}ft × ${sel.width_ft}ft`} />

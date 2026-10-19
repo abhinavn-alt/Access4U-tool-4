@@ -30,6 +30,13 @@ function App() {
   const [busy, setBusy] = useState(null);
   const [tab, setTab] = useState("import");
   const planPiecesRef = useRef([]);
+  const toggleSelect = useCallback((idx) => setSelectedIndex((cur) => (cur === idx ? null : idx)), []);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") setSelectedIndex(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const loadAssembly = useCallback(async (plan) => {
     if (!plan) return;
@@ -236,7 +243,8 @@ function App() {
         <Scene
           pieces={assembly?.pieces || []}
           selectedIndex={selectedIndex}
-          onSelect={setSelectedIndex}
+          onSelect={toggleSelect}
+          onDeselect={() => setSelectedIndex(null)}
         />
       </div>
 
@@ -264,7 +272,8 @@ function App() {
         summary={assembly?.summary}
         pieces={assembly?.pieces}
         selectedIndex={selectedIndex}
-        onSelect={setSelectedIndex}
+        onSelect={toggleSelect}
+        onDeselect={() => setSelectedIndex(null)}
         planName={assembly?.name}
         editable={currentPlan?.source_filename === "builder"}
         onSetTurn={handleSetTurn}

@@ -50,7 +50,7 @@ function Refit({ trigger }) {
   return null;
 }
 
-export default function Scene({ pieces, selectedIndex, onSelect }) {
+export default function Scene({ pieces, selectedIndex, onSelect, onDeselect }) {
   const key = useMemo(
     () => (pieces || []).map((p) => `${p.id}:${p.model_url}`).join("|"),
     [pieces]
@@ -63,6 +63,7 @@ export default function Scene({ pieces, selectedIndex, onSelect }) {
       dpr={[1, 2]}
       gl={{ antialias: true }}
       data-testid="ramp-canvas"
+      onPointerMissed={(e) => { if (e.type === "click") onDeselect(); }}
     >
       <color attach="background" args={["#000000"]} />
       <fog attach="fog" args={["#000000", 80, 260]} />

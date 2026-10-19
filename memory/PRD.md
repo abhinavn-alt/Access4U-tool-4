@@ -216,3 +216,6 @@ Accessibility-ramp designers / fabricators.
   assembly export (_build_compound), preserving the store/re-read balance.
 - Verified by testing_agent (iteration_4.json, 7/7): deterministic 5x3 placeholder -> FOOT unit +
   coords -0.125..5.125; real 'My Ramp' export -> FOOT unit, max coord ~21.58 ft. Async export flow intact.
+
+## 2026-06 — Deselect pieces
+- Selected section can be deselected: click it again, Deselect button in inspector, Esc key, or click empty 3D space. Frees panel space so per-piece move/turn controls stay visible.
