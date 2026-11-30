@@ -1,9 +1,12 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import "@/App.css";
 import { Toaster, toast } from "sonner";
 import Scene from "@/components/Scene";
 import LeftPanel from "@/components/LeftPanel";
 import RightPanel from "@/components/RightPanel";
+import AuthGate from "@/components/AuthGate";
+import AuthCallbackPage from "@/pages/AuthCallbackPage";
 import { api } from "@/lib/api";
 
 function uid() {
@@ -20,7 +23,7 @@ function parseStepName(filename) {
   };
 }
 
-function App() {
+function RampAssemblerApp() {
   const [plans, setPlans] = useState([]);
   const [currentPlan, setCurrentPlan] = useState(null);
   const [assembly, setAssembly] = useState(null);
@@ -288,6 +291,24 @@ function App() {
         <span className="font-data text-[10px] text-cyan-400">1 grid = 1 ft</span>
       </div>
     </div>
+  );
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
+        <Route
+          path="/*"
+          element={
+            <AuthGate>
+              <RampAssemblerApp />
+            </AuthGate>
+          }
+        />
+      </Routes>
+    </BrowserRouter>
   );
 }
 

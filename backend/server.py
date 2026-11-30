@@ -1,10 +1,9 @@
-from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException
-from fastapi.responses import Response, StreamingResponse, FileResponse
+from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException, Depends
+from fastapi.responses import Response, FileResponse
 from dotenv import load_dotenv
+from pydantic import BaseModel, Field
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 import os
-import io
 import asyncio
 import logging
 import uuid
@@ -19,16 +18,16 @@ import mapping_parser
 import seed as seed_mod
 import step_export
 import storage_client as store
+import database as db
+import auth_launch
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
-mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
-
 app = FastAPI(title="Ramp Assembler")
-api_router = APIRouter(prefix="/api")
+# Auth routes stay public; all other /api routes require a session when launch secret is set.
+auth_api = APIRouter(prefix="/api/auth", tags=["auth"])
+api_router = APIRouter(prefix="/api", dependencies=[Depends(auth_launch.require_session)])
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -52,13 +51,13 @@ def _tmp(suffix: str, data: bytes = None) -> str:
 
 # ---------------------------------------------------------------- resolver
 async def _load_mapping_index():
-    doc = await db.mappings.find_one({"active": True}, {"_id": 0})
+    doc = await db.get_active_mapping()
     entries = doc["entries"] if doc else []
     return {e["description"].strip().lower(): e for e in entries}, entries
 
 
 async def _load_library():
-    return await db.library.find({}, {"_id": 0}).to_list(1000)
+    return await db.list_library()
 
 
 def _make_resolver(mapping_idx, library):
@@ -103,6 +102,64 @@ def _fetch_glb_bytes(name: str) -> bytes:
     return data
 
 
+# ---------------------------------------------------------------- Auth (Access4U Utilities launch)
+class LaunchExchangeRequest(BaseModel):
+    token: str = Field(..., min_length=1)
+
+
+class LaunchExchangeResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    email: str
+    role: str
+    app_id: str
+
+
+@auth_api.post("/launch", response_model=LaunchExchangeResponse)
+async def exchange_launch_token(body: LaunchExchangeRequest):
+    """
+    Exchange a short-lived Access4U Utilities launch token for a Ramp Assembler session.
+    Called by the frontend /auth/callback page after opening from the employee portal.
+    """
+    payload = auth_launch.verify_utilities_launch_token(body.token.strip())
+    access_token, expires_in = auth_launch.create_session_token(
+        user_id=str(payload["sub"]),
+        email=str(payload["email"]),
+        role=str(payload.get("role") or ""),
+    )
+    return LaunchExchangeResponse(
+        access_token=access_token,
+        expires_in=expires_in,
+        email=str(payload["email"]),
+        role=str(payload.get("role") or ""),
+        app_id=str(payload["app_id"]),
+    )
+
+
+@auth_api.get("/me")
+async def auth_me(user=Depends(auth_launch.require_session)):
+    if user is None:
+        return {"auth_required": False, "user": None}
+    return {
+        "auth_required": True,
+        "user": {
+            "id": user.get("sub"),
+            "email": user.get("email"),
+            "role": user.get("role"),
+            "app_id": user.get("app_id"),
+        },
+    }
+
+
+@auth_api.get("/status")
+async def auth_status():
+    return {
+        "auth_required": auth_launch.auth_required(),
+        "app_id": auth_launch.utilities_app_id(),
+    }
+
+
 # ---------------------------------------------------------------- health / files
 @api_router.get("/")
 async def root():
@@ -143,8 +200,7 @@ async def upload_plan(file: UploadFile = File(...)):
 
     plan = {"id": str(uuid.uuid4()), "name": file.filename, "source_filename": file.filename,
             "storage_path": storage_path, "pieces": pieces, "created_at": now_iso()}
-    await db.plans.insert_one({**plan})
-    plan.pop("_id", None)
+    await db.insert_plan(plan)
     return plan
 
 
@@ -154,19 +210,18 @@ async def create_plan(payload: dict = None):
     plan = {"id": str(uuid.uuid4()), "name": (payload.get("name") or "My Ramp").strip(),
             "source_filename": "builder", "storage_path": None,
             "pieces": [], "created_at": now_iso()}
-    await db.plans.insert_one({**plan})
-    plan.pop("_id", None)
+    await db.insert_plan(plan)
     return plan
 
 
 @api_router.get("/plans")
 async def list_plans():
-    return await db.plans.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    return await db.list_plans()
 
 
 @api_router.get("/plan/{plan_id}")
 async def get_plan(plan_id: str):
-    plan = await db.plans.find_one({"id": plan_id}, {"_id": 0})
+    plan = await db.get_plan(plan_id)
     if not plan:
         raise HTTPException(404, "Plan not found")
     return plan
@@ -174,7 +229,7 @@ async def get_plan(plan_id: str):
 
 @api_router.delete("/plan/{plan_id}")
 async def delete_plan(plan_id: str):
-    await db.plans.delete_one({"id": plan_id})
+    await db.delete_plan(plan_id)
     return {"deleted": plan_id}
 
 
@@ -183,15 +238,15 @@ async def update_pieces(plan_id: str, payload: dict):
     pieces = payload.get("pieces")
     if pieces is None:
         raise HTTPException(400, "pieces required")
-    res = await db.plans.update_one({"id": plan_id}, {"$set": {"pieces": pieces}})
-    if res.matched_count == 0:
+    plan = await db.update_plan_pieces(plan_id, pieces)
+    if not plan:
         raise HTTPException(404, "Plan not found")
-    return await db.plans.find_one({"id": plan_id}, {"_id": 0})
+    return plan
 
 
 @api_router.get("/plan/{plan_id}/assembly")
 async def get_assembly(plan_id: str):
-    plan = await db.plans.find_one({"id": plan_id}, {"_id": 0})
+    plan = await db.get_plan(plan_id)
     if not plan:
         raise HTTPException(404, "Plan not found")
     mapping_idx, _ = await _load_mapping_index()
@@ -248,7 +303,7 @@ def _build_export_to_disk(placed, library, path):
 
 @api_router.post("/plan/{plan_id}/export")
 async def start_export(plan_id: str, payload: dict = None):
-    plan = await db.plans.find_one({"id": plan_id}, {"_id": 0})
+    plan = await db.get_plan(plan_id)
     if not plan:
         raise HTTPException(404, "Plan not found")
     mapping_idx, _ = await _load_mapping_index()
@@ -319,8 +374,7 @@ async def upload_step(
            "length_ft": float(length_ft), "width_ft": float(width_ft),
            "source_filename": file.filename, "glb_filename": glb_name,
            "step_filename": step_name, "created_at": now_iso()}
-    await db.library.insert_one({**doc})
-    doc.pop("_id", None)
+    await db.insert_library(doc)
     return doc
 
 
@@ -331,7 +385,7 @@ async def list_library():
 
 @api_router.delete("/library/{piece_id}")
 async def delete_library(piece_id: str):
-    await db.library.delete_one({"id": piece_id})
+    await db.delete_library(piece_id)
     return {"deleted": piece_id}
 
 
@@ -345,11 +399,10 @@ async def upload_mapping(file: UploadFile = File(...)):
         raise HTTPException(400, f"Could not parse mapping sheet: {e}")
     if not entries:
         raise HTTPException(400, "No rows found in the mapping sheet.")
-    await db.mappings.update_many({"active": True}, {"$set": {"active": False}})
+    await db.deactivate_all_mappings()
     doc = {"id": str(uuid.uuid4()), "name": file.filename, "entries": entries,
            "active": True, "created_at": now_iso()}
-    await db.mappings.insert_one({**doc})
-    doc.pop("_id", None)
+    await db.insert_mapping(doc)
     return doc
 
 
@@ -362,7 +415,7 @@ async def get_mapping():
 # ---------------------------------------------------------------- seed / samples
 @api_router.post("/seed")
 async def seed_demo():
-    await db.plans.delete_many({"name": "Sample Ramp Plan (demo)"})
+    await db.delete_plans_by_name("Sample Ramp Plan (demo)")
     pdf_bytes = seed_mod.sample_pdf_bytes()
     tmp = _tmp(".pdf", pdf_bytes)
     try:
@@ -373,14 +426,13 @@ async def seed_demo():
     plan = {"id": str(uuid.uuid4()), "name": "Sample Ramp Plan (demo)",
             "source_filename": "sample_plan.pdf", "storage_path": None,
             "pieces": pieces, "created_at": now_iso()}
-    await db.plans.insert_one({**plan})
-    plan.pop("_id", None)
+    await db.insert_plan(plan)
 
     csv_bytes = seed_mod.sample_mapping_csv().encode()
     entries = mapping_parser.parse_mapping("sample_mapping.csv", csv_bytes)
-    await db.mappings.update_many({"active": True}, {"$set": {"active": False}})
-    await db.mappings.insert_one({"id": str(uuid.uuid4()), "name": "sample_mapping.csv",
-                                  "entries": entries, "active": True, "created_at": now_iso()})
+    await db.deactivate_all_mappings()
+    await db.insert_mapping({"id": str(uuid.uuid4()), "name": "sample_mapping.csv",
+                             "entries": entries, "active": True, "created_at": now_iso()})
     return {"plan": plan, "mapping_entries": len(entries)}
 
 
@@ -396,6 +448,7 @@ async def download_sample_mapping():
                     headers={"Content-Disposition": 'attachment; filename="sample_mapping.csv"'})
 
 
+app.include_router(auth_api)
 app.include_router(api_router)
 
 app.add_middleware(
@@ -409,6 +462,8 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup():
+    await db.connect()
+    logger.info("PostgreSQL connected and schema ready")
     try:
         store.init_storage()
         logger.info("Object storage initialized")
@@ -418,4 +473,4 @@ async def startup():
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    client.close()
+    await db.close()

@@ -1,15 +1,44 @@
-import React, { Suspense, useMemo, useRef, useEffect } from "react";
+import React, { Suspense, useMemo, useRef, useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, Grid, Bounds, useBounds, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import { useGLTF } from "@react-three/drei";
 import { FILE_BASE } from "@/lib/api";
+import { getSessionToken } from "@/lib/auth";
 
-const RAMP_COLOR = "#22d3ee";
-const PLATFORM_COLOR = "#a1a1aa";
 const SELECT_COLOR = "#00e5ff";
 
-function PieceModel({ piece, selected, onSelect }) {
-  const url = `${FILE_BASE}${piece.model_url}`;
+function useAuthedModelUrl(modelPath) {
+  const [objectUrl, setObjectUrl] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let createdUrl = null;
+
+    const load = async () => {
+      const token = getSessionToken();
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`${FILE_BASE}${modelPath}`, { headers });
+      if (!res.ok) throw new Error(`Model fetch failed (${res.status})`);
+      const blob = await res.blob();
+      createdUrl = URL.createObjectURL(blob);
+      if (!cancelled) setObjectUrl(createdUrl);
+    };
+
+    setObjectUrl(null);
+    load().catch(() => {
+      if (!cancelled) setObjectUrl(null);
+    });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [modelPath]);
+
+  return objectUrl;
+}
+
+function PieceModelInner({ url, piece, selected, onSelect }) {
   const { scene } = useGLTF(url);
   const cloned = useMemo(() => scene.clone(true), [scene]);
   const runX = piece.vis_len_ft ?? piece.run_ft ?? piece.length_ft;
@@ -22,8 +51,8 @@ function PieceModel({ piece, selected, onSelect }) {
         e.stopPropagation();
         onSelect(piece.index);
       }}
-      onPointerOver={(e) => (document.body.style.cursor = "pointer")}
-      onPointerOut={(e) => (document.body.style.cursor = "default")}
+      onPointerOver={() => (document.body.style.cursor = "pointer")}
+      onPointerOut={() => (document.body.style.cursor = "default")}
     >
       <primitive object={cloned} />
       {selected && (
@@ -34,6 +63,12 @@ function PieceModel({ piece, selected, onSelect }) {
       )}
     </group>
   );
+}
+
+function PieceModel({ piece, selected, onSelect }) {
+  const url = useAuthedModelUrl(piece.model_url);
+  if (!url) return null;
+  return <PieceModelInner url={url} piece={piece} selected={selected} onSelect={onSelect} />;
 }
 
 function EmptyState() {

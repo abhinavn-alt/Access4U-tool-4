@@ -198,12 +198,7 @@ export default function LeftPanel({
         await new Promise((r) => setTimeout(r, 1500));
         const s = await api.exportStatus(job_id);
         if (s.status === "done") {
-          const a = document.createElement("a");
-          a.href = api.exportDownloadUrl(job_id, name);
-          a.download = name.endsWith(".step") ? name : `${name}.step`;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
+          await api.downloadExport(job_id, name.endsWith(".step") ? name : `${name}.step`);
           toast.success("STEP ready — downloading");
           break;
         }
@@ -252,10 +247,11 @@ export default function LeftPanel({
                   {busy === "seed" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                   Load Demo
                 </button>
-                <a data-testid="sample-pdf-link" href={api.samplePdfUrl}
+                <button type="button" data-testid="sample-pdf-link"
+                  onClick={() => api.downloadSamplePdf().catch((e) => toast.error(e?.message || "Download failed"))}
                   className="h-8 px-2.5 flex items-center rounded-sm border border-zinc-700 text-zinc-300 text-[11px] hover:border-cyan-400 hover:text-cyan-400 transition-colors">
                   sample.pdf
-                </a>
+                </button>
               </div>
               {plans?.length > 0 && (
                 <div className="space-y-1 pt-1">
@@ -282,7 +278,9 @@ export default function LeftPanel({
                 hint="description → 3D file" accept=".csv,.xlsx,.xlsm" onFile={onUploadMapping} busy={busy === "mapping"} />
               <div className="flex items-center justify-between">
                 <span className="font-data text-[10px] text-zinc-500">{mapping?.length || 0} rows loaded</span>
-                <a href={api.sampleMappingUrl} data-testid="sample-mapping-link" className="text-[10px] text-cyan-400 hover:underline">sample.csv</a>
+                <button type="button" data-testid="sample-mapping-link"
+                  onClick={() => api.downloadSampleMapping().catch((e) => toast.error(e?.message || "Download failed"))}
+                  className="text-[10px] text-cyan-400 hover:underline">sample.csv</button>
               </div>
             </Section>
 
