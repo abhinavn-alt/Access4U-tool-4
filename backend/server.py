@@ -160,6 +160,11 @@ async def auth_status():
     }
 
 
+@app.get("/api/health")
+async def health():
+    return {"status": "ok"}
+
+
 # ---------------------------------------------------------------- health / files
 @api_router.get("/")
 async def root():

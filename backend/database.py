@@ -3,11 +3,22 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Optional
+from datetime import datetime, timezone
+from typing import Any, Optional, Union
 
 import asyncpg
 
 _pool: Optional[asyncpg.Pool] = None
+
+
+def _as_timestamptz(value: Union[datetime, str]) -> datetime:
+    """asyncpg needs datetime for TIMESTAMPTZ binds (ISO strings are rejected)."""
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str):
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    raise TypeError(f"created_at must be datetime or ISO str, got {type(value)!r}")
 
 # App-prefixed table names (matches storage APP_NAME)
 APP_NAME = "ramp_assembler"
@@ -173,7 +184,7 @@ async def insert_plan(plan: dict) -> dict:
             plan.get("source_filename"),
             plan.get("storage_path"),
             plan.get("pieces") or [],
-            plan["created_at"],
+            _as_timestamptz(plan["created_at"]),
         )
     return plan
 
@@ -244,7 +255,7 @@ async def insert_library(doc: dict) -> dict:
             doc.get("source_filename"),
             doc.get("glb_filename"),
             doc.get("step_filename"),
-            doc["created_at"],
+            _as_timestamptz(doc["created_at"]),
         )
     return doc
 
@@ -279,6 +290,6 @@ async def insert_mapping(doc: dict) -> dict:
             doc["name"],
             doc.get("entries") or [],
             bool(doc.get("active", False)),
-            doc["created_at"],
+            _as_timestamptz(doc["created_at"]),
         )
     return doc
